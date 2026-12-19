@@ -47,7 +47,10 @@ def test_the_endpoint_is_named_without_credentials(url, expected):
 def test_an_ambiguous_address_is_never_contacted(monkeypatch):
     from src.llm import ollama_client
 
+    contacts = []  # pull_model fängt jede Ausnahme ab, deshalb zählen statt auslösen
+
     def contacted(*_args, **_kwargs):
+        contacts.append(1)
         raise AssertionError("Adresse wurde kontaktiert")
 
     monkeypatch.setattr(ollama_client.urllib.request, "urlopen", contacted)
@@ -55,6 +58,8 @@ def test_an_ambiguous_address_is_never_contacted(monkeypatch):
     client._check_availability()
     assert client._is_available is False
     assert "unkodierte Sonderzeichen" in client.last_error and "geheim" not in client.last_error
+    assert client.pull_model("modell") is False
+    assert contacts == []
 
 
 @pytest.fixture

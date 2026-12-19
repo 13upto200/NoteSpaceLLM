@@ -5,22 +5,29 @@ Format basiert auf [Keep a Changelog](https://keepachangelog.com/de/1.1.0/).
 
 ## [Unreleased — 2026-12-19]
 
-Merges the desktop branch `bugsweep/2026-06-23-notespacellm-desktop` into the current code. Its Store package is a separate change.
+Merges the desktop branch `bugsweep/2026-06-23-notespacellm-desktop` into the current code, including its Store package.
 
 ### Added
 - Deep Research: right-click a document, enter a topic, and five structured sub-queries are queued; "Analysieren" answers them with the configured LLM. `ResearchService` can also run plan, answers and summary in one go and reports failed steps instead of inventing findings. New report template "Deep Research Bericht".
 - Switchable PDF backend (`pdf_backend` in `config.json`: `auto`, `pymupdf`, `pypdfium2`, `pypdf`).
 - Web/PWA Companion: share review notes as a Markdown file where the browser supports it.
 - `manage_translations.py` has `--check` and `--stats`; tooltips and accessible names for the document and workflow panels.
+- Store package: `AppxManifest.xml`, tiles, screenshots of the real app, listing texts and search terms in six languages, and `scripts/build_msix.py`.
 
 ### Changed
 - **PDF dependencies**: `pypdfium2` and `pypdf` replace PyMuPDF in the default installation. PyMuPDF is optional (`requirements-optional.txt` or the `pymupdf` extra) and is preferred by `auto` when installed.
+- `build_exe.bat` builds the whole app as one EXE instead of a launcher that needed a local Python, and checks the result before it reports success.
+- `main.py --check` loads every component once, stores an entry in an in-memory ChromaDB and returns exit code 1 if something is missing.
+- The Store audit compares the manifest with `store_package.json` and checks tiles, texts and screenshots.
 
 ### Fixed
 - Project, document list and sub-query files are written atomically, so a crash while saving no longer leaves an empty file.
 - Stopping a running RAG query no longer fails, and its late answer is discarded; clearing the chat during an answer no longer touches deleted widgets.
 - Ollama addresses whose login part contains an unencoded `/`, `?` or `#` are rejected before any request is sent (chat, model list and RAG); otherwise part of the login would be used as the host name.
 - "Load models": a reachable server without models now says so and points to `ollama pull`; pressing OK while models are loading keeps the model and the corrected address.
+- Store metadata: publisher display name and package family name now match the Store account, the logo path exists, and the manifest only declares German, the language of the desktop interface. The second, deviating `releases/windowsstore/store_package.json` is gone.
+- PDF text has the same line endings with every backend; with pypdfium2, Windows text files got doubled carriage returns and paragraphs were not split.
+- Downloading a model through `OllamaClient.pull_model` rejects the same ambiguous addresses as the other calls.
 - Empty or malformed embedding answers and invalid chunk sizes are rejected with a clear message before they reach the vector store.
 
 ## [Unreleased — 2026-10-12]

@@ -149,6 +149,25 @@ class TestExtractionRoundtrip(unittest.TestCase):
     def test_roundtrip_pypdf(self):
         self._roundtrip("pypdf")
 
+    def test_line_endings_are_unified_for_every_backend(self):
+        extractor = TextExtractor(enable_ocr=False)
+        backend = mock.Mock()
+        backend.extract_text.return_value = ["Absatz 1\r\n\r\nAbsatz 2\r\n", "Seite 2\rZeile 2"]
+        extractor._pdf_backend = backend
+        result = extractor.extract(self.pdf_path)
+        self.assertEqual(result.text, "Absatz 1\n\nAbsatz 2\n\nSeite 2\nZeile 2")
+
+    def test_pypdfium2_text_has_no_carriage_return(self):
+        if not available_backends().get("pypdfium2"):
+            self.skipTest("pypdfium2 nicht installiert")
+        pdf = _write_tmp(_assemble_pdf(b"BT /F1 24 Tf 72 720 Td (Zeile 1) Tj 0 -40 Td (Zeile 2) Tj ET"))
+        self.addCleanup(pdf.unlink, missing_ok=True)
+        raw = pdf_backends.Pypdfium2Backend().extract_text(pdf)[0]
+        result = TextExtractor(enable_ocr=False, pdf_backend="pypdfium2").extract(pdf)
+        self.assertIn("\r\n", raw)  # sonst prüft dieser Test nichts mehr
+        self.assertEqual(result.text.splitlines(), ["Zeile 1", "Zeile 2"])
+        self.assertNotIn("\r", result.text)
+
 
 class TestRenderAndOcr(unittest.TestCase):
     """Render-Fähigkeit und OCR-Pfad-Routing."""

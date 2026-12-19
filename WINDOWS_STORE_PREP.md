@@ -1,41 +1,56 @@
 # Windows Store Preparation — NoteSpaceLLM
 
-Stand: 2026-07-27
+Stand: 2026-12-19
 
-## Artefakt-Inventar
+## Dateien
 
-| Artefakt | Zweck | Status |
-|---|---|---|
-| `store_package.json` | Manifest-Metadaten & Capabilities für Windows Store | OK |
-| `releases/windowsstore/store_settings.json` | Release-Konfiguration für MSIX Packaging | OK |
-| `STORE_LISTING.md` | Zweisprachiges (DE/EN) Store-Listing | OK |
-| `PRIVACY_POLICY.md` | Datenschutzerklärung für lokale Datenverarbeitung | OK |
-| `SUPPORT.md` | Kundensupport-Kontakte & FAQ | OK |
-| `THIRD_PARTY_LICENSES.txt` | Inventar aller Drittanbieter-Lizenzen | OK |
-| `scripts/check_store_readiness.py` | Automatisierter Preflight-Auditor | OK |
-| `tests/test_store_readiness.py` | Pytest-Guard für Store-Compliance | OK |
+| Datei | Zweck |
+|---|---|
+| `store_package.json` | Führende Angaben: Name, Herausgeber, Version, Kurzbeschreibung und Suchbegriffe in sechs Sprachen |
+| `store_package/NoteSpaceLLM/` | `AppxManifest.xml` und Kacheln für das MSIX-Paket |
+| `releases/windowsstore/store_settings.json` | Paketname, Paketfamilie und Zielplattform |
+| `releases/windowsstore/screenshots/` | Vier Bildschirmfotos der App (1920x1080) |
+| `releases/windowsstore/BUILD.md` | Anleitung: EXE, MSIX und WACK |
+| `STORE_LISTING.md` | Beschreibungstexte in sechs Sprachen |
+| `PRIVACY_POLICY.md`, `SUPPORT.md` | Datenschutzerklärung und Support |
+| `THIRD_PARTY_LICENSES.txt` | Direkte Abhängigkeiten; die Lizenztexte aller mitgelieferten Pakete sammelt der Bau |
+| `scripts/check_store_readiness.py` | Vergleicht alle Angaben miteinander |
+| `scripts/build_msix.py` | Baut das unsignierte MSIX-Paket |
 
-## Aktueller Belegstand (2026-10-12)
+## Belegt
 
-Die `OK`-Einträge oben belegen nur vorhandene Artefakte und einfache lokale
-Formatprüfungen. Sie belegen weder eine Store-Einreichung noch Veröffentlichung
-oder Zertifizierung. In den gelesenen Metadaten gibt es eine Versionsabweichung:
-`pyproject.toml` und die Laufzeit melden `1.0.0`; das Root-Manifest
-`store_package.json` nennt `1.1.0.0`, während
-`releases/windowsstore/store_package.json` `1.0.0.0` nennt. Diese Abweichung
-bleibt ungeklärt und wurde wegen des Versions-Freeze nicht geändert. Es wurde
-keine Store-Einreichung oder Veröffentlichung ausgeführt.
+- EXE gebaut und ohne installiertes Python in einem leeren Benutzerprofil gestartet (2026-12-19, Windows 11).
+- MSIX mit `makeappx` 10.0.28000 gepackt; das Werkzeug prüft dabei Manifest und Bilddateien.
+- Herausgebername `Geiger` und Paketfamilie `…_9jp3kxz2tnb3w` stimmen mit den bereits im Store
+  veröffentlichten Apps desselben Kontos überein.
 
-## Publisher Credentials
+## Offen vor einer Einreichung
+
+- **WACK:** Es gab noch keinen Lauf des Windows App Certification Kit. Er braucht Administratorrechte.
+- **Installation:** Das MSIX-Paket wurde gepackt, aber noch nicht installiert.
+- **Version:** `pyproject.toml` und die App melden `1.0.0`, das Store-Paket `1.1.0.0`. Vor der
+  Einreichung angleichen.
+- **Screenshots:** Sie zeigen die App ohne angeschlossenes Modell, also ohne Chatantwort und Bericht.
+- **Sprachen:** Die Oberfläche ist überwiegend deutsch, deshalb nennt das Manifest nur `de-DE`. Kommen
+  weitere Oberflächensprachen dazu, gehören sie in `Resources` und in `store_settings.json`.
+- **Texte:** Spanisch, Chinesisch, Japanisch und Russisch hat noch niemand mit dieser Muttersprache gelesen.
+
+Es wurde nichts beim Store eingereicht oder veröffentlicht.
+
+## Store-Konto
+
 - **Publisher ID:** `CN=52596601-BAB4-4F3F-B182-E8F3F273B202`
-- **Publisher Display Name:** `Lukas Geiger`
+- **Publisher Display Name:** `Geiger`
 - **Identity Name:** `Geiger.NoteSpaceLLM`
-- **Package Family Name:** `Geiger.NoteSpaceLLM_52596601bab44f3f`
+- **Package Family Name:** `Geiger.NoteSpaceLLM_9jp3kxz2tnb3w`
 
 ## Capabilities
-- `runFullTrust` — erforderlich für PySide6 Desktop-Laufzeit, lokalen ChromaDB-Vektorspeicher und PDF-Extraktion.
 
-## Preflight Audit Command
+- `runFullTrust` — die App ist ein klassisches Desktopprogramm (PySide6) und braucht Zugriff auf
+  Dateien des Benutzers, den lokalen ChromaDB-Index und das Netzwerk.
+
+## Prüfung
+
 ```bash
 python scripts/check_store_readiness.py
 ```

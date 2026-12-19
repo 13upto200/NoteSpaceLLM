@@ -262,7 +262,9 @@ class TextExtractor:
             with _PDF_LOCK:
                 pages = self._pdf_backend.extract_text(filepath)
             for page_text in pages:
-                page_text = page_text.strip()
+                # pypdfium2 liefert CRLF, pypdf LF. Im Textmodus würde daraus unter
+                # Windows CR CR LF, und der Absatztrenner des Splitters griffe nicht.
+                page_text = page_text.replace("\r\n", "\n").replace("\r", "\n").strip()
                 if page_text:
                     text_parts.append(page_text)
 

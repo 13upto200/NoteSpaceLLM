@@ -29,7 +29,7 @@ pip install -r requirements.txt
 python main.py
 ```
 
-Unter Windows kann die Anwendung auch über `start.bat` gestartet werden. Ein Windows-Executable lässt sich mit `build_exe.bat` bauen.
+Unter Windows kann die Anwendung auch über `start.bat` gestartet werden. `build_exe.bat` baut eine eigenständige `dist\NoteSpaceLLM.exe`, die ohne installiertes Python läuft ([Anleitung](releases/windowsstore/BUILD.md)).
 
 Für einen geführten lokalen Bootstrap, der Abhängigkeiten installiert und
 Startordner für Workflows/Profile anlegt, kann `python setup_environment.py`

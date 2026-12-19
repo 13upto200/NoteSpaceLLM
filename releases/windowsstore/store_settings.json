@@ -1,6 +1,6 @@
 {
   "store_release_enabled": true,
-  "package_family_name": "Geiger.NoteSpaceLLM_52596601bab44f3f",
+  "package_family_name": "Geiger.NoteSpaceLLM_9jp3kxz2tnb3w",
   "target_platform": "Windows.Desktop",
   "min_os_version": "10.0.17763.0",
   "build_configuration": "Release",
@@ -9,11 +9,6 @@
     "runFullTrust"
   ],
   "supported_languages": [
-    "de-DE",
-    "en-US",
-    "es-ES",
-    "zh-CN",
-    "ja-JP",
-    "ru-RU"
+    "de-DE"
   ]
 }

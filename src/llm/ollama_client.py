@@ -233,6 +233,9 @@ class OllamaClient(LLMClient):
         Returns:
             True if successful
         """
+        if not self._ensure_available():
+            return False
+
         try:
             data = {"name": model}
             req = urllib.request.Request(

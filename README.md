@@ -39,7 +39,7 @@ pip install -r requirements.txt
 python main.py
 ```
 
-On Windows you can also launch via `start.bat`. A local Windows launcher can be built with `build_exe.bat`.
+On Windows you can also launch via `start.bat`. `build_exe.bat` builds a standalone `dist\NoteSpaceLLM.exe` that runs without a local Python ([details](releases/windowsstore/BUILD.md)).
 
 For a guided local bootstrap that installs requirements and creates starter
 workflow/profile folders, run `python setup_environment.py` explicitly. Package
@@ -387,7 +387,7 @@ pip install -r requirements.txt
 python main.py
 ```
 
-Unter Windows alternativ per `start.bat`. Build: `build_exe.bat`
+Unter Windows alternativ per `start.bat`. `build_exe.bat` baut eine eigenständige EXE, die ohne installiertes Python läuft.
 
 ### LLM-Konfiguration
 
