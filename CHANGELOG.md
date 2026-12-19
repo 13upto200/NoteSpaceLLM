@@ -6,6 +6,8 @@ Format basiert auf [Keep a Changelog](https://keepachangelog.com/de/1.1.0/).
 ## [Unreleased — 2026-10-12]
 
 ### Fixed
+- "Refresh models" and "Load models" now say why Ollama cannot be reached (host name not found, connection refused, no answer, access denied, HTTP status) and name host and port without credentials. The menu action shows a failure in a message box instead of only in the status bar.
+- LLM settings: a failed model load keeps the saved model, so a corrected server address can be saved; only the answer to the latest request fills the list; choosing a profile selects that profile's model.
 - GUI workers (`QThread`) are now kept alive until `finished` (`src/gui/worker_utils.py`); a running extraction is never replaced, queued files are no longer dropped, and `closeEvent` stops and waits for all workers before saving.
 - HTML export escapes all Markdown text and the document title and only renders `http`/`https`/`mailto`/relative links; the GUI HTML export uses the same `ReportExporter` implementation. TXT export strips Markdown syntax only (keeps `C#`, `#12`, `file_name`).
 - Text extraction no longer triggers synchronous embedding on the GUI thread; documents are queued and indexed by the `IndexWorker`. Re-indexing embeds before deleting old chunks; failed indexing resets `is_indexed`; stale `is_indexed` flags are reconciled with the vector index when a project is activated.

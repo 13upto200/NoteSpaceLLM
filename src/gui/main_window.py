@@ -130,7 +130,7 @@ if PYSIDE_AVAILABLE:
 
         def run(self):
             try:
-                from ..llm.ollama_client import OllamaClient
+                from ..llm.ollama_client import OllamaClient, endpoint_name
                 client = OllamaClient.__new__(OllamaClient)
                 client.base_url = self._url.rstrip("/")
                 client.api_key = self._api_key
@@ -141,7 +141,10 @@ if PYSIDE_AVAILABLE:
                     models = client.get_models()
                     self.models_loaded.emit(models, f"Ollama erreichbar ({len(models)} Modelle)")
                 else:
-                    self.models_loaded.emit([], "Ollama am konfigurierten Endpunkt nicht erreichbar")
+                    self.models_loaded.emit(
+                        [],
+                        f"Ollama auf {endpoint_name(self._url)} nicht erreichbar: {client.last_error}",
+                    )
             except Exception as exc:  # noqa: BLE001 - show only a sanitized error category
                 self.models_loaded.emit([], f"Ollama-Abfrage fehlgeschlagen ({type(exc).__name__})")
 
@@ -892,9 +895,17 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
             return
 
         worker = ModelLoadWorker(url, api_key)
-        worker.models_loaded.connect(
-            lambda models, msg: self.statusbar.showMessage(f"Ollama: {msg}"))
+        worker.models_loaded.connect(self._show_model_refresh_result)
         self._start_tracked_worker("_model_load_worker", worker)
+
+    def _show_model_refresh_result(self, models: list, message: str):
+        """Show the result of the menu action; a failure must not hide in the status bar."""
+        self.statusbar.showMessage(message)
+        if not models and not self._close_pending:
+            QMessageBox.warning(
+                self, "Modelle aktualisieren",
+                f"{message}\n\nDie Adresse lässt sich in den LLM-Einstellungen ändern.",
+            )
 
     def _llm_settings(self):
         """Show LLM settings dialog with provider, model, profiles and embedding config."""
@@ -907,6 +918,7 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
         from ..core.app_config import get_app_config
         app_cfg = get_app_config()
         selected_profile = [None]
+        wanted_model = [app_cfg.llm_provider, app_cfg.llm_model]  # to select once models are loaded
 
         # ===== Profile Section =====
         profile_group = QGroupBox("Verbindungsprofile")
@@ -1044,6 +1056,7 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
 
         status_label = QLabel("")
         status_label.setStyleSheet("color: #666; font-size: 11px;")
+        status_label.setWordWrap(True)
 
         refresh_btn = QPushButton("Modelle laden")
 
@@ -1052,8 +1065,7 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
 
         btn_row = QHBoxLayout()
         btn_row.addWidget(refresh_btn)
-        btn_row.addWidget(status_label)
-        btn_row.addStretch()
+        btn_row.addWidget(status_label, stretch=1)
         model_layout.addLayout(btn_row)
 
         layout.addWidget(model_group)
@@ -1075,8 +1087,8 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
 
         # ===== Helper: Populate form from values =====
         def _populate_form(provider, model, url, emb_model, cc_mode):
-            provider_combo.setCurrentText(provider)
             ollama_url_edit.setText(url)
+            provider_combo.setCurrentText(provider)  # loads the models of the address above
             ollama_key_edit.clear()
             clear_key_check.setChecked(False)
             embedding_combo.setCurrentText(emb_model)
@@ -1099,6 +1111,7 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
         def _on_profile_selected(name: str):
             if name == "(Aktuelle Einstellungen)" or not name:
                 selected_profile[0] = None
+                wanted_model[:] = [app_cfg.llm_provider, app_cfg.llm_model]
                 _populate_form(
                     app_cfg.llm_provider,
                     app_cfg.llm_model,
@@ -1120,14 +1133,8 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
                     app_cfg.claude_code_mode,
                 )
                 _refresh_credential_status(name)
-                # Trigger model reload
+                wanted_model[:] = [p.get("llm_provider", "ollama"), p.get("llm_model", "llama3")]
                 load_models_for_provider(p.get("llm_provider", "ollama"))
-                # Try select model after load
-                idx = model_combo.findText(p.get("llm_model", ""))
-                if idx >= 0:
-                    model_combo.setCurrentIndex(idx)
-                elif model_combo.count() > 0:
-                    model_combo.setCurrentText(p.get("llm_model", ""))
 
         def _save_profile_dialog():
             name, ok = QInputDialog.getText(dialog, "Profil speichern", "Profilname:")
@@ -1196,24 +1203,28 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
             "claude-3-5-sonnet-20241022", "claude-3-haiku-20240307"
         ]
 
-        _settings_model_worker = [None]  # mutable container for worker ref
+        current_request = [None]  # only the answer to the latest request may fill the list
 
         def _select_current_model():
-            cur = app_cfg.llm_model
-            idx = model_combo.findText(cur)
+            provider, model = wanted_model
+            if provider != provider_combo.currentText():
+                model = ""
+            idx = model_combo.findText(model) if model else -1
             if idx >= 0:
                 model_combo.setCurrentIndex(idx)
             elif model_combo.count() > 0:
                 model_combo.setCurrentIndex(0)
+            else:
+                # Nothing loaded: keep the saved model, so OK can still save a corrected address
+                model_combo.setEditText(model)
 
         def load_models_for_provider(provider: str):
             model_combo.clear()
             status_label.setText("Lade...")
+            request = current_request[0] = object()
 
             if provider == "ollama":
                 # Async model load — no GUI freeze
-                if _settings_model_worker[0] and _settings_model_worker[0].isRunning():
-                    return
                 url = ollama_url_edit.text().strip() or "http://localhost:11434"
                 entered_key = ollama_key_edit.text().strip()
                 if clear_key_check.isChecked() and not os.environ.get("NOTESPACELLM_OLLAMA_API_KEY"):
@@ -1230,20 +1241,17 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
                 worker = ModelLoadWorker(url, key)
 
                 def _on_ollama_models(models, msg):
+                    if current_request[0] is not request:
+                        return
                     model_combo.clear()
                     if models:
                         model_combo.addItems(models)
                     status_label.setText(msg)
                     _select_current_model()
 
-                def _on_worker_done(finished_worker):
-                    if _settings_model_worker[0] is finished_worker:
-                        _settings_model_worker[0] = None
-
                 worker.models_loaded.connect(_on_ollama_models)
-                _settings_model_worker[0] = worker
                 # Referenz liegt in self._workers -- auch wenn der Dialog vorher schließt
-                self._start_tracked_worker(None, worker, _on_worker_done)
+                self._start_tracked_worker(None, worker)
                 return  # combo will be filled once worker finishes
 
             elif provider == "openai":
