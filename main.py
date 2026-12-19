@@ -38,9 +38,9 @@ def check_dependencies():
         optional_missing.append("python-docx (for DOCX export)")
 
     try:
-        import fitz
+        import pypdfium2
     except ImportError:
-        optional_missing.append("PyMuPDF (for PDF reading)")
+        optional_missing.append("pypdfium2 (for PDF reading)")
 
     try:
         import openpyxl

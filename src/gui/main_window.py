@@ -121,7 +121,7 @@ if PYSIDE_AVAILABLE:
 
     class ModelLoadWorker(QThread):
         """Worker thread for Ollama model discovery (prevents GUI freeze on network call)."""
-        models_loaded = Signal(list, str)  # models, status_message
+        models_loaded = Signal(list, str, bool)  # models, status_message, reachable
 
         def __init__(self, url: str, api_key: str = ""):
             super().__init__()
@@ -139,14 +139,21 @@ if PYSIDE_AVAILABLE:
                 client._check_availability()
                 if client._is_available:
                     models = client.get_models()
-                    self.models_loaded.emit(models, f"Ollama erreichbar ({len(models)} Modelle)")
+                    self.models_loaded.emit(
+                        models,
+                        f"Ollama erreichbar ({len(models)} Modelle)" if models
+                        else "Ollama ist erreichbar, meldet aber keine Modelle.",
+                        True,
+                    )
                 else:
                     self.models_loaded.emit(
                         [],
                         f"Ollama auf {endpoint_name(self._url)} nicht erreichbar: {client.last_error}",
+                        False,
                     )
             except Exception as exc:  # noqa: BLE001 - show only a sanitized error category
-                self.models_loaded.emit([], f"Ollama-Abfrage fehlgeschlagen ({type(exc).__name__})")
+                self.models_loaded.emit(
+                    [], f"Ollama-Abfrage fehlgeschlagen ({type(exc).__name__})", False)
 
 
 if PYSIDE_AVAILABLE:
@@ -397,7 +404,7 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
         from ..core.document_manager import DocumentManager
         from ..core.sub_query import SubQueryManager
         from ..core.project import Project, ProjectManager
-        from ..core.text_extractor import TextExtractor
+        from ..core.text_extractor import default_text_extractor
 
         # Project management
         self._projects_dir = Path.home() / "NoteSpaceLLM" / "projects"
@@ -407,7 +414,7 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
         self._current_project: Optional[Project] = None
 
         # Core services
-        self._text_extractor = TextExtractor()
+        self._text_extractor = default_text_extractor()
         self._llm_client = None
         self._report_worker = None
         self._analysis_worker = None
@@ -898,14 +905,15 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
         worker.models_loaded.connect(self._show_model_refresh_result)
         self._start_tracked_worker("_model_load_worker", worker)
 
-    def _show_model_refresh_result(self, models: list, message: str):
+    def _show_model_refresh_result(self, models: list, message: str, reachable: bool):
         """Show the result of the menu action; a failure must not hide in the status bar."""
         self.statusbar.showMessage(message)
         if not models and not self._close_pending:
-            QMessageBox.warning(
-                self, "Modelle aktualisieren",
-                f"{message}\n\nDie Adresse lässt sich in den LLM-Einstellungen ändern.",
+            hint = (
+                "Ein Modell lässt sich mit „ollama pull <Modellname>“ laden." if reachable
+                else "Die Adresse lässt sich in den LLM-Einstellungen ändern."
             )
+            QMessageBox.warning(self, "Modelle aktualisieren", f"{message}\n\n{hint}")
 
     def _llm_settings(self):
         """Show LLM settings dialog with provider, model, profiles and embedding config."""
@@ -1224,6 +1232,8 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
             request = current_request[0] = object()
 
             if provider == "ollama":
+                # OK während des Ladens behält Modell und (korrigierte) Adresse
+                _select_current_model()
                 # Async model load — no GUI freeze
                 url = ollama_url_edit.text().strip() or "http://localhost:11434"
                 entered_key = ollama_key_edit.text().strip()
@@ -1240,7 +1250,7 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
                         return
                 worker = ModelLoadWorker(url, key)
 
-                def _on_ollama_models(models, msg):
+                def _on_ollama_models(models, msg, _reachable):
                     if current_request[0] is not request:
                         return
                     model_combo.clear()
@@ -1380,9 +1390,9 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
 
         self.statusbar.showMessage(f"Extrahiere Text aus {len(pending)} Dokumenten...")
 
-        from ..core.text_extractor import TextExtractor
+        from ..core.text_extractor import default_text_extractor
         if not hasattr(self, '_text_extractor') or self._text_extractor is None:
-            self._text_extractor = TextExtractor()
+            self._text_extractor = default_text_extractor()
 
         documents = self._current_project.documents
         worker = ExtractionWorker(self._text_extractor, pending)

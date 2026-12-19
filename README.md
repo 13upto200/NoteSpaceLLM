@@ -99,6 +99,7 @@ graph TD
 - **Auto-indexing**: New documents are processed and indexed immediately for RAG
 - **Selective analysis**: Check/uncheck documents to include or exclude from reports
 - **Sub-queries**: Right-click a document for targeted document-specific research
+- **Deep Research**: Right-click a document and enter a topic to queue five structured sub-queries; *Run analyses* answers them with the configured LLM
 - **Workflow visualization**: Graphical overview of the report pipeline
 - **Chat interface**: Interactive chat over loaded documents with any LLM
 - **Claude Code integration**: Structured API responses or hand-off to an interactive Claude Code session
@@ -121,6 +122,11 @@ pip install -r requirements.txt
 # Start the app
 python main.py
 ```
+
+PDF files are read with pypdfium2, or with pypdf as a fallback. If you install
+PyMuPDF (`pip install -r requirements-optional.txt`), it is used first. To fix the
+backend, set `"pdf_backend"` in `~/.notespacellm/config.json` to `auto`,
+`pymupdf`, `pypdfium2` or `pypdf`. OCR needs pypdfium2 or PyMuPDF.
 
 Check dependencies:
 
@@ -341,9 +347,10 @@ sharing; workspace exports are not anonymized.
 
 AGPL-3.0-only — see [LICENSE](LICENSE)
 
-This project declares PySide6 and PyMuPDF. See the selected upstream license
-references in [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md); the project's
-own license is AGPL-3.0-only.
+This project declares PySide6, pypdfium2 and pypdf; PyMuPDF is optional. See the
+selected upstream license references in
+[THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md); the project's own license is
+AGPL-3.0-only.
 
 ## Related Project
 
@@ -361,6 +368,7 @@ Eine lokale Dokumenten- und Rechercheanwendung mit konfigurierbaren lokalen oder
 - **Automatische Extraktion & Auto-Indexierung**: Neue Dokumente werden direkt verarbeitet und für RAG vorbereitet
 - **Selektive Auswahl**: Dokumente für Berichterstellung auswählen/abwählen
 - **Detailrecherchen**: Rechtsklick für dokumentspezifische Analysen (Sub-Queries)
+- **Deep Research**: Rechtsklick auf ein Dokument und Thema eingeben; fünf gegliederte Teilfragen werden vorgemerkt und mit der Analyse beantwortet
 - **Workflow-Visualisierung**: Grafische Darstellung des Berichtsprozesses
 - **Chat-Interface**: Interaktives Chatten über die Dokumente mit LLM
 - **Claude Code Integration**: Wahlweise strukturierte API-Antworten oder Übergabe an eine interaktive Claude-Code-Session

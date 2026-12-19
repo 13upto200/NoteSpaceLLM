@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Dict, List, Optional, Set, Callable, TYPE_CHECKING
 import uuid
 
+from ._io import atomic_write_text
 from .text_extractor import SUPPORTED_EXTENSIONS as _EXTRACTOR_SUPPORTED_EXTENSIONS
 
 if TYPE_CHECKING:
@@ -427,7 +428,7 @@ class DocumentManager:
             "documents": [d.to_dict() for d in self._documents.values()],
             "saved_at": datetime.now().isoformat()
         }
-        filepath.write_text(json.dumps(state, indent=2), encoding="utf-8")
+        atomic_write_text(filepath, json.dumps(state, indent=2))
 
     def load_state(self, filepath: Path) -> bool:
         """Load workspace state from file."""
@@ -459,8 +460,8 @@ class DocumentManager:
         """Versucht automatische Textextraktion für ein Dokument."""
         try:
             if self._text_extractor is None:
-                from .text_extractor import TextExtractor
-                self._text_extractor = TextExtractor()
+                from .text_extractor import default_text_extractor
+                self._text_extractor = default_text_extractor()
 
             doc.status = DocumentStatus.EXTRACTING
             self._notify_change("update", doc)

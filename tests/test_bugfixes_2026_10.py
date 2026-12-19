@@ -718,17 +718,17 @@ def test_pptx_slides_sorted_numerically(tmp_path):
     assert order == sorted(order)
 
 
-def test_pdf_document_closed_on_error(tmp_path, monkeypatch):
-    pytest.importorskip("fitz")
-    import fitz
+@pytest.mark.parametrize("backend, opener", [("pypdfium2", "PdfDocument"), ("pymupdf", "open")])
+def test_pdf_document_closed_on_error(tmp_path, monkeypatch, backend, opener):
+    module = pytest.importorskip(backend)
 
     fake_doc = MagicMock()
-    fake_doc.__iter__.side_effect = RuntimeError("kaputt")
-    monkeypatch.setattr(fitz, "open", lambda *a, **k: fake_doc)
+    fake_doc.__len__.side_effect = fake_doc.__iter__.side_effect = RuntimeError("kaputt")
+    monkeypatch.setattr(module, opener, lambda *a, **k: fake_doc)
     path = tmp_path / "x.pdf"
     path.write_bytes(b"%PDF")
 
-    result = TextExtractor()._extract_pdf(path)
+    result = TextExtractor(pdf_backend=backend)._extract_pdf(path)
     assert result.success is False
     fake_doc.close.assert_called_once()
 

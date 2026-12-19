@@ -4,7 +4,8 @@ import {
   getDemoWorkspace,
   getUiText,
   parseWorkspaceText,
-  resolveUiLocale
+  resolveUiLocale,
+  shareReviewFile
 } from "./library.js";
 
 const STORAGE_PREFIX = "notespacellm-companion-notes:";
@@ -97,7 +98,11 @@ function saveNotes() {
   if (!currentWorkspace) {
     return;
   }
-  localStorage.setItem(workspaceStorageKey(currentWorkspace), elements.notes.value);
+  try {
+    localStorage.setItem(workspaceStorageKey(currentWorkspace), elements.notes.value);
+  } catch {
+    // QuotaExceededError (Safari Private Browsing, full storage) — Notes-Input bleibt sichtbar
+  }
 }
 
 function updateCacheHint(title = "") {
@@ -130,7 +135,7 @@ function downloadText(filename, content) {
   document.body.append(link);
   link.click();
   link.remove();
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 function loadNotes(payload) {
@@ -236,7 +241,11 @@ function setLocale(locale, { persist = false } = {}) {
   rerenderCurrentWorkspace();
 
   if (persist) {
-    localStorage.setItem(UI_LOCALE_KEY, activeLocale);
+    try {
+      localStorage.setItem(UI_LOCALE_KEY, activeLocale);
+    } catch {
+      // localStorage nicht verfügbar (Safari Private Browsing, per Policy deaktiviert)
+    }
     hasUserLocaleOverride = true;
   }
 }
@@ -275,9 +284,10 @@ async function handleFile(file) {
     const text = await file.text();
     const payload = parseWorkspaceText(text, activeLocale);
     renderWorkspace(payload, file.name);
-    elements.fileInput.value = "";
   } catch (error) {
     setStatus(error.message, true);
+  } finally {
+    elements.fileInput.value = "";
   }
 }
 
@@ -290,7 +300,7 @@ elements.loadDemo.addEventListener("click", () => {
   renderWorkspace(getDemoWorkspace(activeLocale), currentText.sourceLabelDemo);
 });
 
-elements.exportNotes.addEventListener("click", () => {
+elements.exportNotes.addEventListener("click", async () => {
   if (!currentWorkspace) {
     setStatus(currentText.loadWorkspaceFirst, true);
     return;
@@ -302,8 +312,16 @@ elements.exportNotes.addEventListener("click", () => {
     .toLowerCase() || "workspace";
   const filename = `${safeTitle}-${currentText.reviewFilenameSuffix}.md`;
   const markdown = buildReviewMarkdown(currentWorkspace, elements.notes.value, activeLocale);
-  downloadText(filename, markdown);
-  setStatus(currentText.notesExported(filename));
+  const outcome = await shareReviewFile({ filename, content: markdown });
+  if (outcome === "cancelled") {
+    return;
+  }
+  if (outcome === "download") {
+    downloadText(filename, markdown);
+    setStatus(currentText.notesExported(filename));
+    return;
+  }
+  setStatus(currentText.notesShared(filename));
 });
 
 elements.clearNotes.addEventListener("click", () => {

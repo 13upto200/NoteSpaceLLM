@@ -1,6 +1,6 @@
 # NoteSpaceLLM Companion – Android/iOS-PWA-Testplan
 
-Stand: 2026-05-30
+Stand: 2026-07-22
 
 ## Ziel
 
@@ -35,12 +35,12 @@ URL: `http://127.0.0.1:8765`
 | A2 | Android | „Zum Startbildschirm hinzufügen“ oder Installieren auslösen | Companion erscheint als eigene PWA mit Titel und Theme-Farbe |
 | A3 | Android | Workspace importieren | Bericht, Dokumente und lokale Review-Notizen werden sichtbar |
 | A4 | Android | Workspace importieren, PWA schließen, offline erneut öffnen | PWA-Shell startet; Workspace wird nicht wiederhergestellt und muss erneut importiert werden |
-| A5 | Android | Review-Notizen exportieren | Markdown-Datei wird erzeugt oder Download wird angeboten |
+| A5 | Android | Review-Notizen exportieren | System-Share-Sheet erhält genau eine Markdown-Datei; ohne File-Share-Unterstützung wird sie lokal heruntergeladen |
 | I1 | iOS | Seite in Safari öffnen | Layout bleibt mobil lesbar, Import- und Notizbereich bleiben bedienbar |
 | I2 | iOS | Teilen → Zum Home-Bildschirm | Companion erscheint als Home-Screen-PWA |
 | I3 | iOS | Workspace importieren | Bericht und Dokumentauszüge werden lokal angezeigt |
 | I4 | iOS | Workspace importieren, Safari/PWA schließen, offline erneut öffnen | PWA-Shell startet; Workspace wird nicht wiederhergestellt und muss erneut importiert werden |
-| I5 | iOS | Review-Notizen exportieren | Markdown-Export wird gestartet; falls iOS Download begrenzt, Share-/Datei-Dialog prüfen |
+| I5 | iOS | Review-Notizen exportieren | Safari/PWA öffnet den System-Share-Sheet mit genau einer Markdown-Datei; bei fehlender Unterstützung greift der lokale Download-Fallback |
 
 ## Checkliste pro Lauf
 
@@ -51,6 +51,8 @@ URL: `http://127.0.0.1:8765`
 - [ ] Cache-Hinweis zeigt, dass keine Workspace-Payload dauerhaft gespeichert ist
 - [ ] Review-Notizen bleiben getrennt vom Workspace lokal erhalten
 - [ ] Ein erneuter Start verlangt den Dateiimport; lokale UI-Sprache bleibt erhalten
+- [ ] Share-Abbruch erzeugt keinen zusätzlichen Download; Share-Fehler fällt auf
+      den lokalen Markdown-Download zurück
 
 ## Bekannte Grenzen
 
@@ -58,3 +60,5 @@ URL: `http://127.0.0.1:8765`
 - Importierte Workspace-Payloads bleiben nur in der aktuellen Sitzung; Offline-Verfügbarkeit betrifft die PWA-Shell, nicht Workspace-Inhalte.
 - Vollständige Rohdokumente, lokale ChromaDB und gespeicherte API-Schlüsselfelder werden nicht in die PWA übernommen. Frei verfasste Berichte und Chats können dennoch Geheimnisse enthalten und sind vor dem Weitergeben zu prüfen.
 - Native Android-/iOS-Hüllen sind weiterhin kein Pflichtpfad; PWA bleibt die Referenzlinie.
+- Der System-Share-Sheet ist eine bewusste lokale Übergabe an eine vom Nutzer
+  gewählte App. NoteSpaceLLM lädt dabei selbst nichts auf einen Server hoch.

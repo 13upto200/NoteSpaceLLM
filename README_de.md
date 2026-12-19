@@ -89,6 +89,7 @@ graph TD
 - **Auto-Indizierung**: Neue Dokumente werden sofort für die RAG-Vektordatenbank (ChromaDB) verarbeitet
 - **Selektive Analyse**: Dokumente gezielt per Checkbox für Berichte aktivieren oder deaktivieren
 - **Unteranfragen (Sub-queries)**: Rechtsklick auf Dokumente für gezielte Einzeldokument-Recherche
+- **Deep Research**: Rechtsklick auf ein Dokument und Thema eingeben; fünf gegliederte Teilfragen werden vorgemerkt und mit der Analyse beantwortet
 - **Workflow-Visualisierung**: Grafische Übersicht der Berichtspipeline
 - **Chat-Schnittstelle**: Interaktiver Chat über alle geladenen Dokumente mit beliebigen LLMs
 - **Claude Code Integration**: Strukturierte Antwort-Prompts oder Übergabe an eine interaktive Claude-Code-Session
@@ -110,6 +111,12 @@ pip install -r requirements.txt
 # Anwendung starten
 python main.py
 ```
+
+PDF-Dateien liest die App mit pypdfium2, ersatzweise mit pypdf. Ist PyMuPDF
+installiert (`pip install -r requirements-optional.txt`), wird es zuerst verwendet.
+Fest einstellen lässt sich das über `"pdf_backend"` in
+`~/.notespacellm/config.json` mit `auto`, `pymupdf`, `pypdfium2` oder `pypdf`.
+OCR braucht pypdfium2 oder PyMuPDF.
 
 Abhängigkeiten überprüfen:
 

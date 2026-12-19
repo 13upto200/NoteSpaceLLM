@@ -55,7 +55,9 @@ the open-bricks software federation:
 
 NoteSpaceLLM utilizes open-source components:
   * PySide6 / shiboken6 (The Qt Company) - multiple upstream licensing options; see resolved distribution license files
-  * PyMuPDF / fitz (Artifex Software) - AGPL-3.0-or-later
+  * pypdfium2 (pypdfium2 contributors, PDFium) - BSD-3-Clause, Apache-2.0, dependency licenses
+  * pypdf (pypdf contributors) - BSD-3-Clause
+  * PyMuPDF / fitz (Artifex Software, optional) - AGPL-3.0-or-later
   * ChromaDB (Chroma) - Apache-2.0
   * LangChain ecosystem (Harrison Chase) - MIT
   * python-docx (Steve Canny) - MIT

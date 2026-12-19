@@ -10,7 +10,7 @@ Connects to a local Ollama instance for LLM inference.
 import json
 import socket
 import time
-from typing import Iterator, Optional
+from typing import Iterator, Optional, Tuple
 import urllib.request
 import urllib.error
 from urllib.parse import urlsplit
@@ -18,15 +18,29 @@ from urllib.parse import urlsplit
 from .client import LLMClient
 
 
-def endpoint_name(url: str) -> str:
-    """Rechner und Port einer URL, ohne Zugangsdaten und Pfad."""
+def split_endpoint(url: str) -> Optional[Tuple[str, Optional[int]]]:
+    """Rechner und Port einer URL; None, wenn die Adresse nicht eindeutig ist.
+
+    Steht ein unkodiertes ``/``, ``?`` oder ``#`` in den Zugangsdaten, endet der
+    Rechnername davor. Ein Teil der Zugangsdaten gälte dann als Rechner und würde
+    angezeigt und kontaktiert. Erkennbar ist das am ``@`` hinter dem Rechnernamen.
+    """
     try:
         parts = urlsplit(url)
         host, port = parts.hostname, parts.port
     except ValueError:
-        host, port = None, None
-    if not host:
+        return None
+    if not host or "@" in parts.path + parts.query + parts.fragment:
+        return None
+    return host, port
+
+
+def endpoint_name(url: str) -> str:
+    """Rechner und Port einer URL, ohne Zugangsdaten und Pfad."""
+    endpoint = split_endpoint(url)
+    if endpoint is None:
         return "ungültiger Adresse"
+    host, port = endpoint
     return f"{host}:{port}" if port else host
 
 
@@ -85,6 +99,13 @@ class OllamaClient(LLMClient):
 
     def _check_availability(self):
         """Check if Ollama is available."""
+        if split_endpoint(self.base_url) is None:
+            self._is_available = False
+            self.last_error = (
+                "die Adresse ist unvollständig oder enthält unkodierte Sonderzeichen"
+            )
+            self._last_check = time.monotonic()
+            return
         try:
             req = urllib.request.Request(f"{self.base_url}/api/tags",
                                         headers=self._auth_headers())

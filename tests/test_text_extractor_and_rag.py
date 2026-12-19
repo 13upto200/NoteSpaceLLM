@@ -318,6 +318,30 @@ def test_authenticated_rag_client_error_does_not_retry_without_headers(
     assert userinfo not in caplog.text
 
 
+@pytest.mark.parametrize("url, accepted", [
+    ("http://geheim/x@host", False),
+    ("geheim/x@host:11434", False),
+    ("localhost:11434", True),
+    ("http://nutzer:pass@host:11434", True),
+])
+def test_rag_engine_rejects_ambiguous_addresses_before_any_client(
+    tmp_path, monkeypatch, request, url, accepted
+):
+    _stub_external_langchain_clients(monkeypatch, request)
+    from src.rag import engine as engine_module
+
+    class ClientCreated(Exception):
+        pass
+
+    def create_client(**_kwargs):
+        raise ClientCreated
+
+    monkeypatch.setattr(engine_module, "EmbeddingsManager", create_client)
+    with pytest.raises(ClientCreated if accepted else ValueError) as raised:
+        engine_module.RAGEngine(persist_directory=str(tmp_path / "db"), ollama_base_url=url)
+    assert "geheim" not in str(raised.value)
+
+
 def test_ollama_request_error_redacts_bearer_and_url_userinfo(monkeypatch):
     import urllib.error
 

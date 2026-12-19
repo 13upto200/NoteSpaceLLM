@@ -34,9 +34,27 @@ def test_the_reason_is_named_without_secrets(exc, expected):
     ("https://user:geheim@provider.example/api", "provider.example"),
     ("kein url", "ungültiger Adresse"),
     ("http://host:abc", "ungültiger Adresse"),
+    ("http://nutzer:12/34geheim@host", "ungültiger Adresse"),
+    ("http://geheim/x@host", "ungültiger Adresse"),
+    ("http://geheim#x@host:11434", "ungültiger Adresse"),
+    ("http://geheim?x@host", "ungültiger Adresse"),
+    ("http://nutzer:12%2F34geheim@host:11434", "host:11434"),
 ])
 def test_the_endpoint_is_named_without_credentials(url, expected):
     assert endpoint_name(url) == expected
+
+
+def test_an_ambiguous_address_is_never_contacted(monkeypatch):
+    from src.llm import ollama_client
+
+    def contacted(*_args, **_kwargs):
+        raise AssertionError("Adresse wurde kontaktiert")
+
+    monkeypatch.setattr(ollama_client.urllib.request, "urlopen", contacted)
+    client = ollama_client.OllamaClient("modell", "http://geheim/x@host")
+    client._check_availability()
+    assert client._is_available is False
+    assert "unkodierte Sonderzeichen" in client.last_error and "geheim" not in client.last_error
 
 
 @pytest.fixture
@@ -98,6 +116,21 @@ def test_the_menu_action_shows_why_it_failed(app, window, servers, monkeypatch):
     assert "alter-name:11434" in shown[0] and "Verbindung abgelehnt" in shown[0]
 
 
+def test_a_reachable_server_without_models_gets_a_fitting_hint(app, window, servers, monkeypatch):
+    window._current_project = None
+    from src.core.app_config import get_app_config
+    get_app_config().ollama_base_url = "http://leer:11434"
+    servers["http://leer:11434"] = (0, [])
+    shown = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *args: shown.append(args[2]))
+
+    window._refresh_models()
+    wait_for(app, lambda: shown)
+
+    assert "keine Modelle" in shown[0] and "ollama pull" in shown[0]
+    assert "Adresse" not in shown[0]
+
+
 def run_dialog(monkeypatch, window, script):
     """Den Einstellungsdialog ohne Anzeige öffnen und ``script(dialog)`` statt des Nutzers ausführen."""
     def fake_exec(dialog):
@@ -133,6 +166,25 @@ def test_a_failed_load_keeps_the_model_so_the_address_can_be_corrected(app, wind
         return True
 
     run_dialog(monkeypatch, window, user)
+
+    assert warnings == []
+    assert (cfg.ollama_base_url, cfg.llm_model) == ("http://neuer-name:11434", "qwen3:1.7b")
+
+
+def test_ok_while_loading_keeps_model_and_corrected_address(app, window, servers, monkeypatch):
+    from src.core.app_config import get_app_config
+    cfg = get_app_config()
+    cfg.ollama_base_url, cfg.llm_model = "http://langsam:11434", "qwen3:1.7b"
+    servers["http://langsam:11434"] = (0.6, ["anderes"])
+    warnings = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *args: warnings.append(args[2]))
+
+    def user(dialog):
+        widgets(dialog)[0].setText("http://neuer-name:11434")
+        return True  # sofort OK, die Antwort steht noch aus
+
+    run_dialog(monkeypatch, window, user)
+    wait_for(app, lambda: not window._workers)
 
     assert warnings == []
     assert (cfg.ollama_base_url, cfg.llm_model) == ("http://neuer-name:11434", "qwen3:1.7b")
