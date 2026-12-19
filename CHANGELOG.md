@@ -3,6 +3,26 @@
 Alle wesentlichen Änderungen an diesem Projekt werden hier dokumentiert.
 Format basiert auf [Keep a Changelog](https://keepachangelog.com/de/1.1.0/).
 
+## [Unreleased — 2026-12-19]
+
+Merges the desktop branch `bugsweep/2026-06-23-notespacellm-desktop` into the current code. Its Store package is a separate change.
+
+### Added
+- Deep Research: right-click a document, enter a topic, and five structured sub-queries are queued; "Analysieren" answers them with the configured LLM. `ResearchService` can also run plan, answers and summary in one go and reports failed steps instead of inventing findings. New report template "Deep Research Bericht".
+- Switchable PDF backend (`pdf_backend` in `config.json`: `auto`, `pymupdf`, `pypdfium2`, `pypdf`).
+- Web/PWA Companion: share review notes as a Markdown file where the browser supports it.
+- `manage_translations.py` has `--check` and `--stats`; tooltips and accessible names for the document and workflow panels.
+
+### Changed
+- **PDF dependencies**: `pypdfium2` and `pypdf` replace PyMuPDF in the default installation. PyMuPDF is optional (`requirements-optional.txt` or the `pymupdf` extra) and is preferred by `auto` when installed.
+
+### Fixed
+- Project, document list and sub-query files are written atomically, so a crash while saving no longer leaves an empty file.
+- Stopping a running RAG query no longer fails, and its late answer is discarded; clearing the chat during an answer no longer touches deleted widgets.
+- Ollama addresses whose login part contains an unencoded `/`, `?` or `#` are rejected before any request is sent (chat, model list and RAG); otherwise part of the login would be used as the host name.
+- "Load models": a reachable server without models now says so and points to `ollama pull`; pressing OK while models are loading keeps the model and the corrected address.
+- Empty or malformed embedding answers and invalid chunk sizes are rejected with a clear message before they reach the vector store.
+
 ## [Unreleased — 2026-10-12]
 
 ### Fixed

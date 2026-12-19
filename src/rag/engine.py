@@ -15,6 +15,7 @@ from langchain_core.documents import Document as LangChainDocument
 from langchain_ollama import ChatOllama
 from langchain_core.prompts import PromptTemplate
 
+from ..llm.ollama_client import split_endpoint
 from .embeddings import EmbeddingsManager
 from .splitter import DocumentSplitter, TextChunk
 
@@ -84,6 +85,11 @@ ANTWORT:"""
             ollama_base_url: Ollama Server URL
             api_key: Optional API key for authenticated Ollama proxy
         """
+        # Die Ollama-Bibliothek ergänzt ein fehlendes Schema selbst, sonst gilt dieselbe Regel wie im Client.
+        address = ollama_base_url if "://" in ollama_base_url else f"http://{ollama_base_url}"
+        if split_endpoint(address) is None:
+            raise ValueError("Die Ollama-Adresse ist unvollständig oder enthält unkodierte Sonderzeichen.")
+
         self.persist_directory = persist_directory
         self.collection_name = collection_name
         self.ollama_base_url = ollama_base_url
@@ -154,7 +160,7 @@ ANTWORT:"""
         if self._vectorstore is None:
             self._vectorstore = Chroma(
                 collection_name=self.collection_name,
-                embedding_function=self.embeddings_manager.embeddings,
+                embedding_function=self.embeddings_manager,
                 persist_directory=self.persist_directory,
                 client_settings=Settings(anonymized_telemetry=False),
             )

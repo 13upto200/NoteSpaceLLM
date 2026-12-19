@@ -13,7 +13,8 @@ import {
   getSupportedUiLocales,
   normalizeWorkspacePayload,
   parseWorkspaceText,
-  resolveUiLocale
+  resolveUiLocale,
+  shareReviewFile
 } from "../library.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -135,6 +136,97 @@ test("buildReviewMarkdown supports Spanish exports", () => {
   assert.match(markdown, /Notas de revisión: Demo: notas de investigación/);
   assert.match(markdown, /Pregunta: ¿Qué tesis centrales/);
   assert.match(markdown, /Revisar la sección 2 mañana\./);
+});
+
+test("shareReviewFile hands a Markdown file to the mobile share sheet", async () => {
+  const calls = [];
+  class FakeFile {
+    constructor(parts, name, options) {
+      this.parts = parts;
+      this.name = name;
+      this.type = options.type;
+    }
+  }
+  const navigatorApi = {
+    canShare(payload) {
+      calls.push(["canShare", payload]);
+      return true;
+    },
+    async share(payload) {
+      calls.push(["share", payload]);
+    }
+  };
+
+  const result = await shareReviewFile({
+    filename: "projekt-review-notizen.md",
+    content: "# Review\n\nLokal geprüft.",
+    navigatorApi,
+    FileCtor: FakeFile
+  });
+
+  assert.equal(result, "shared");
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1][1].files[0].name, "projekt-review-notizen.md");
+  assert.equal(calls[1][1].files[0].type, "text/markdown");
+  assert.deepEqual(calls[1][1].files[0].parts, ["# Review\n\nLokal geprüft."]);
+});
+
+test("shareReviewFile requests the existing download fallback when file sharing is unavailable", async () => {
+  let shareCalled = false;
+  const result = await shareReviewFile({
+    filename: "review.md",
+    content: "Notizen",
+    navigatorApi: {
+      canShare() {
+        return false;
+      },
+      async share() {
+        shareCalled = true;
+      }
+    },
+    FileCtor: class FakeFile {}
+  });
+
+  assert.equal(result, "download");
+  assert.equal(shareCalled, false);
+});
+
+test("shareReviewFile does not download after an intentional share cancellation", async () => {
+  const result = await shareReviewFile({
+    filename: "review.md",
+    content: "Notizen",
+    navigatorApi: {
+      canShare() {
+        return true;
+      },
+      async share() {
+        const error = new Error("cancelled");
+        error.name = "AbortError";
+        throw error;
+      }
+    },
+    FileCtor: class FakeFile {}
+  });
+
+  assert.equal(result, "cancelled");
+});
+
+test("shareReviewFile falls back to download when the platform share call fails", async () => {
+  const result = await shareReviewFile({
+    filename: "review.md",
+    content: "Notizen",
+    navigatorApi: {
+      canShare() {
+        return true;
+      },
+      async share() {
+        throw new Error("share service unavailable");
+      }
+    },
+    FileCtor: class FakeFile {}
+  });
+
+  assert.equal(result, "download");
 });
 
 test("getDemoWorkspace localizes non-Latin demo content", () => {
@@ -344,4 +436,56 @@ test("app.js speichert Review-Notizen pro Projekt-ID (Titel nur als Legacy-Fallb
     /payload\?\.workspace\?\.id/,
     "workspaceStorageKey muss workspace.id auswerten"
   );
+});
+
+test("Bug #1 Regression: fileInput.value-Reset in finally-Block (nicht nur im try-Erfolgsfall)", () => {
+  assert.match(
+    appSource,
+    /finally\s*\{/,
+    "handleFile muss einen finally-Block haben damit fileInput.value stets zurückgesetzt wird"
+  );
+  assert.match(
+    appSource,
+    /fileInput\.value\s*=\s*["']{2}/,
+    "fileInput.value = '' muss im finally-Block stehen"
+  );
+});
+
+test("Bug #2 Regression: saveNotes und setLocale wrappen localStorage.setItem in try/catch", () => {
+  const saveNotesMatch = appSource.match(/function saveNotes[\s\S]*?^}/m);
+  assert.ok(saveNotesMatch, "saveNotes-Funktion muss im Quelltext vorhanden sein");
+  assert.match(
+    saveNotesMatch[0],
+    /try\s*\{/,
+    "saveNotes muss localStorage.setItem in try/catch wrappen (QuotaExceededError)"
+  );
+
+  const setLocaleMatch = appSource.match(/function setLocale[\s\S]*?^}/m);
+  assert.ok(setLocaleMatch, "setLocale-Funktion muss im Quelltext vorhanden sein");
+  assert.match(
+    setLocaleMatch[0],
+    /try\s*\{/,
+    "setLocale muss localStorage.setItem in try/catch wrappen (localStorage deaktiviert in Safari Private Browsing)"
+  );
+});
+
+test("Bug #3 Regression: downloadText verwendet setTimeout für URL.revokeObjectURL (iOS Safari)", () => {
+  const downloadTextMatch = appSource.match(/function downloadText[\s\S]*?^}/m);
+  assert.ok(downloadTextMatch, "downloadText-Funktion muss im Quelltext vorhanden sein");
+  assert.match(
+    downloadTextMatch[0],
+    /setTimeout/,
+    "downloadText muss URL.revokeObjectURL per setTimeout verzögern — synchrones Revoke bricht iOS Safari Download"
+  );
+  assert.ok(
+    !downloadTextMatch[0].includes("URL.revokeObjectURL(url);\n"),
+    "URL.revokeObjectURL darf nicht synchron nach link.click() stehen"
+  );
+});
+
+test("app.js uses the share-or-download contract for review exports", () => {
+  assert.match(appSource, /await shareReviewFile\(\{ filename, content: markdown \}\)/);
+  assert.match(appSource, /outcome === "cancelled"/);
+  assert.match(appSource, /outcome === "download"/);
+  assert.match(appSource, /currentText\.notesShared\(filename\)/);
 });

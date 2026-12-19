@@ -225,6 +225,15 @@ class RAGWorker(QThread if PYSIDE_AVAILABLE else object):
         self.question = question
         self.document_ids = document_ids
         self.k = k
+        self._stop_requested = False
+
+    def stop(self):
+        """Request stop.
+
+        Die laufende rag_engine.query() lässt sich nicht mitten im Aufruf abbrechen;
+        ihre Antwort wird nach dem Abbruch aber nicht mehr gemeldet.
+        """
+        self._stop_requested = True
 
     def run(self):
         """Execute the RAG query."""
@@ -234,6 +243,8 @@ class RAGWorker(QThread if PYSIDE_AVAILABLE else object):
                 k=self.k,
                 document_ids=self.document_ids
             )
+            if self._stop_requested:
+                return
 
             self.response_ready.emit({
                 "answer": result.answer,
@@ -244,6 +255,8 @@ class RAGWorker(QThread if PYSIDE_AVAILABLE else object):
 
         except Exception as exc:
             logger.error("RAG worker failed (%s).", type(exc).__name__)
+            if self._stop_requested:
+                return
             self.error_occurred.emit(
                 f"RAG request failed ({type(exc).__name__})."
             )
@@ -637,14 +650,22 @@ SPRACHE: Deutsch.
 
     def _scroll_to_bottom(self):
         """Scroll to the bottom of the chat."""
-        QTimer.singleShot(50, lambda: self.scroll_area.verticalScrollBar().setValue(
-            self.scroll_area.verticalScrollBar().maximum()
-        ))
+        # Gebundene Methode statt Lambda: Qt verwirft den Aufruf, wenn das Panel vorher
+        # gelöscht wird (ein Lambda griffe auf die zerstörte scroll_area zu).
+        QTimer.singleShot(50, self._scroll_to_bottom_now)
+
+    def _scroll_to_bottom_now(self):
+        bar = self.scroll_area.verticalScrollBar()
+        bar.setValue(bar.maximum())
 
     def _clear_history(self):
         """Clear chat history."""
         for widget in self._message_widgets:
             widget.deleteLater()
+
+        # Läuft noch eine Antwort, ist ihr Widget jetzt ebenfalls gelöscht: Referenz
+        # lösen, damit _on_response_chunk/_on_response_error es nicht mehr ansprechen.
+        self._streaming_widget = None
 
         self._messages.clear()
         self._message_widgets.clear()

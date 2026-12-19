@@ -3,7 +3,7 @@ include LICENSE NOTICE THIRD_PARTY_LICENSES.md THIRD_PARTY_LICENSES.txt
 include CHANGELOG.md ARCHITECTURE.txt CODE_OF_CONDUCT.md CONTRIBUTING.md
 include EXPORTFORMAT.md PRIVACY_POLICY.md SECURITY.md STORE_LISTING.md SUPPORT.md
 include WINDOWS_STORE_PREP.md llms.txt
-include pyproject.toml requirements.txt setup.py setup_environment.py MANIFEST.in
+include pyproject.toml requirements.txt requirements-optional.txt setup.py setup_environment.py MANIFEST.in
 include main.py notespacellm_launcher.py manage_translations.py translator.py
 include run.bat start.bat build_exe.bat NoteSpaceLLM.ico store_package.json
 include locales/translations.json

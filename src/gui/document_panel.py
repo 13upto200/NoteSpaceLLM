@@ -70,15 +70,41 @@ class DocumentPanel(QWidget if PYSIDE_AVAILABLE else object):
         header = QHBoxLayout()
 
         self.add_files_btn = QPushButton("+ Dateien")
+        self.add_files_btn.setToolTip(
+            "Dateien zum aktuellen Projekt hinzufügen\n"
+            "Unterstützte Formate werden danach für Extraktion und Bericht verfügbar."
+        )
+        self.add_files_btn.setAccessibleName("Dateien hinzufügen")
+        self.add_files_btn.setAccessibleDescription(
+            "Öffnet die Dateiauswahl, um Dokumente in das aktuelle Projekt zu laden."
+        )
         self.add_files_btn.clicked.connect(self._on_add_files)
 
         self.add_folder_btn = QPushButton("+ Ordner")
+        self.add_folder_btn.setToolTip(
+            "Einen ganzen Ordner rekursiv hinzufügen\n"
+            "Alle unterstützten Dateien im Ordner werden übernommen."
+        )
+        self.add_folder_btn.setAccessibleName("Ordner hinzufügen")
+        self.add_folder_btn.setAccessibleDescription(
+            "Öffnet die Ordnerauswahl und importiert alle unterstützten Dateien daraus."
+        )
         self.add_folder_btn.clicked.connect(self._on_add_folder)
 
         self.select_all_btn = QPushButton("Alle")
+        self.select_all_btn.setToolTip("Alle geladenen Dokumente für Analyse und Bericht auswählen")
+        self.select_all_btn.setAccessibleName("Alle Dokumente auswählen")
+        self.select_all_btn.setAccessibleDescription(
+            "Markiert alle Dokumente, damit sie in die nächste Analyse einfließen."
+        )
         self.select_all_btn.clicked.connect(self._on_select_all)
 
         self.deselect_all_btn = QPushButton("Keine")
+        self.deselect_all_btn.setToolTip("Alle Dokumente von Analyse und Bericht ausschließen")
+        self.deselect_all_btn.setAccessibleName("Keine Dokumente auswählen")
+        self.deselect_all_btn.setAccessibleDescription(
+            "Hebt die Auswahl aller Dokumente auf, damit keines im Bericht verwendet wird."
+        )
         self.deselect_all_btn.clicked.connect(self._on_deselect_all)
 
         header.addWidget(self.add_files_btn)
@@ -93,6 +119,14 @@ class DocumentPanel(QWidget if PYSIDE_AVAILABLE else object):
         self.tree = QTreeWidget()
         self.tree.setHeaderLabels(["Dokument", "Status", "Größe"])
         self.tree.setColumnCount(3)
+        self.tree.setToolTip(
+            "Dokumentenliste des aktuellen Projekts\n"
+            "Checkboxen steuern, welche Dateien in Analyse und Bericht einfließen."
+        )
+        self.tree.setAccessibleName("Dokumentenliste")
+        self.tree.setAccessibleDescription(
+            "Zeigt alle geladenen Dokumente mit Status und Größe sowie Auswahl-Checkboxen."
+        )
 
         # Enable drag & drop
         self.tree.setAcceptDrops(True)
@@ -277,6 +311,7 @@ class DocumentPanel(QWidget if PYSIDE_AVAILABLE else object):
         menu.addAction("Informationen extrahieren...", lambda: self._add_subquery_custom(doc_id, "extract"))
         menu.addAction("Analysieren...", lambda: self._add_subquery_custom(doc_id, "analyze"))
         menu.addAction("Frage stellen...", lambda: self._add_subquery_custom(doc_id, "question"))
+        menu.addAction("Deep Research...", lambda: self._add_deep_research(doc_id))
 
         menu.addSeparator()
 
@@ -340,6 +375,31 @@ class DocumentPanel(QWidget if PYSIDE_AVAILABLE else object):
             self._subquery_manager.add_query(query)
             self._document_manager.add_sub_query(doc_id, query.id)
             self.subquery_requested.emit(doc_id, query_type, text)
+
+    def _add_deep_research(self, doc_id: str):
+        """Add structured Deep Research queries for a document."""
+        topic, ok = QInputDialog.getText(
+            self,
+            "Deep Research",
+            "Thema oder Fragestellung für die vertiefende Recherche eingeben:"
+        )
+
+        topic = topic.strip()
+        if ok and topic and self._subquery_manager and self._document_manager:
+            from ..core.researcher import ResearchService
+            from ..core.sub_query import SubQuery, SubQueryType
+
+            # Ohne LLM-Client: der Plan entsteht sofort, die Teilfragen beantwortet
+            # danach die normale Analyse im Hintergrund.
+            plan = ResearchService().generate_plan(topic)
+
+            for item in plan:
+                query_text = f"[{topic} / {item['aspect']}] {item['question']}"
+                query = SubQuery.create(doc_id, SubQueryType.ANALYZE, query_text)
+                self._subquery_manager.add_query(query)
+                self._document_manager.add_sub_query(doc_id, query.id)
+
+            self.subquery_requested.emit(doc_id, "deep_research", topic)
 
     def _remove_document(self, doc_id: str):
         """Remove a document."""

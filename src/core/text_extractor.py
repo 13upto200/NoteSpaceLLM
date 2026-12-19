@@ -15,8 +15,12 @@ import html
 from html.parser import HTMLParser
 from pathlib import Path
 import re
+import threading
 from typing import Optional, Tuple
 from dataclasses import dataclass
+
+# PDFium und MuPDF sind nicht threadsicher; Extraktion und Bericht laufen aber in eigenen Threads.
+_PDF_LOCK = threading.Lock()
 
 
 @dataclass
@@ -63,6 +67,21 @@ def decode_text_bytes(raw: bytes) -> str:
     return raw.decode("latin-1")
 
 
+def default_text_extractor(enable_ocr: bool = True) -> "TextExtractor":
+    """
+    TextExtractor mit dem in der App-Konfiguration gewählten PDF-Backend bauen.
+
+    Fällt auf ``auto`` zurück, wenn die Konfiguration nicht ladbar ist
+    (z.B. headless in Tests).
+    """
+    try:
+        from .app_config import get_app_config
+        pref = get_app_config().pdf_backend
+    except Exception:
+        pref = "auto"
+    return TextExtractor(enable_ocr=enable_ocr, pdf_backend=pref)
+
+
 class TextExtractor:
     """
     Extract text content from various document formats.
@@ -79,35 +98,35 @@ class TextExtractor:
 
     SUPPORTED_EXTENSIONS = SUPPORTED_EXTENSIONS
 
-    def __init__(self, enable_ocr: bool = True):
+    def __init__(self, enable_ocr: bool = True, pdf_backend: str = "auto"):
         """
         Initialize the extractor.
 
         Args:
             enable_ocr: Enable OCR for image-based PDFs
+            pdf_backend: PDF-Engine-Schalter (auto|pymupdf|pypdfium2|pypdf).
+                ``auto`` bevorzugt pymupdf, dann pypdfium2, dann pypdf.
         """
         self.enable_ocr = enable_ocr
+        self.pdf_backend_pref = pdf_backend
         self._check_dependencies()
 
     def _check_dependencies(self) -> dict:
         """Check which optional dependencies are available."""
         self._deps = {
             "docx": False,
-            "fitz": False,
             "openpyxl": False,
             "pytesseract": False,
             "extract_msg": False,
         }
 
+        # PDF-Backend nach Konfig-Schalter auswählen (None = keine PDF-Lib installiert)
+        from .pdf_backends import select_backend
+        self._pdf_backend = select_backend(self.pdf_backend_pref)
+
         try:
             import docx
             self._deps["docx"] = True
-        except ImportError:
-            pass
-
-        try:
-            import fitz
-            self._deps["fitz"] = True
         except ImportError:
             pass
 
@@ -231,24 +250,21 @@ class TextExtractor:
 
     def _extract_pdf(self, filepath: Path) -> ExtractionResult:
         """Extract text from PDF, with OCR fallback."""
-        if not self._deps["fitz"]:
+        if self._pdf_backend is None:
             return ExtractionResult(
                 False, "",
-                error="PyMuPDF (fitz) not installed. Install with: pip install pymupdf"
+                error="Kein PDF-Backend installiert. Install with: "
+                      "pip install pypdfium2 (oder pypdf / pymupdf)"
             )
 
-        import fitz
-
         try:
-            doc = fitz.open(str(filepath))
             text_parts = []
-            try:
-                for page in doc:
-                    page_text = page.get_text().strip()
-                    if page_text:
-                        text_parts.append(page_text)
-            finally:
-                doc.close()
+            with _PDF_LOCK:
+                pages = self._pdf_backend.extract_text(filepath)
+            for page_text in pages:
+                page_text = page_text.strip()
+                if page_text:
+                    text_parts.append(page_text)
 
             # If no text found, try OCR
             if not text_parts and self.enable_ocr:
@@ -273,33 +289,39 @@ class TextExtractor:
                 error="OCR not available. Install pytesseract and Tesseract."
             )
 
-        if not self._deps["fitz"]:
-            return ExtractionResult(False, "", error="PyMuPDF required for OCR")
+        if self._pdf_backend is None or not self._pdf_backend.can_render:
+            return ExtractionResult(
+                False, "",
+                error="OCR benötigt pypdfium2 oder PyMuPDF (das gewählte "
+                      "pypdf-Backend kann Seiten nicht rendern)."
+            )
 
-        import fitz
         import pytesseract
         from PIL import Image
         import io
 
         try:
-            doc = fitz.open(str(filepath))
             text_parts = []
 
-            try:
-                for page_num, page in enumerate(doc):
-                    # Render page to image
-                    mat = fitz.Matrix(2, 2)  # 2x zoom for better OCR
-                    pix = page.get_pixmap(matrix=mat)
-                    img_data = pix.tobytes("png")
+            with _PDF_LOCK:
+                page_count = self._pdf_backend.page_count(filepath)
+            for page_num in range(page_count):
+                # Render page to image (2x zoom for better OCR)
+                with _PDF_LOCK:
+                    img_data = self._pdf_backend.render_page_png(filepath, page_num, scale=2.0)
+                if img_data is None:
+                    return ExtractionResult(
+                        False, "",
+                        error="OCR benötigt pypdfium2 oder PyMuPDF (Rendering "
+                              "nicht verfügbar)."
+                    )
 
-                    # OCR the image
-                    with Image.open(io.BytesIO(img_data)) as image:
-                        page_text = pytesseract.image_to_string(image, lang="deu+eng")
+                # OCR the image
+                with Image.open(io.BytesIO(img_data)) as image:
+                    page_text = pytesseract.image_to_string(image, lang="deu+eng")
 
-                    if page_text.strip():
-                        text_parts.append(f"--- Page {page_num + 1} ---\n{page_text}")
-            finally:
-                doc.close()
+                if page_text.strip():
+                    text_parts.append(f"--- Page {page_num + 1} ---\n{page_text}")
 
             if not text_parts:
                 return ExtractionResult(False, "", error="OCR found no text")
@@ -337,11 +359,11 @@ class TextExtractor:
             # Tables
             for table in doc.tables:
                 for row in table.rows:
-                    # row.cells liefert eine ueber mehrere Rasterspalten verbundene
+                    # row.cells liefert eine über mehrere Rasterspalten verbundene
                     # Zelle einmal PRO SPALTE (python-docx-Verhalten) -- ohne
-                    # Dedup ueber die Identitaet des zugrunde liegenden <w:tc>-
+                    # Dedup über die Identität des zugrunde liegenden <w:tc>-
                     # Elements wird der Zellinhalt so oft wiederholt, wie er
-                    # Spalten ueberspannt (Nebenfund aus T-20260817-825816579,
+                    # Spalten überspannt (Nebenfund aus T-20260817-825816579,
                     # dort in BACH DocumentPipeline._extract_docx behoben:
                     # Faktor 17,8x an einer realen Formular-DOCX gemessen).
                     seen: set = set()
@@ -833,9 +855,18 @@ class TextExtractor:
 
     def get_dependencies_status(self) -> dict:
         """Get status of optional dependencies."""
+        from .pdf_backends import available_backends
+        backends = available_backends()
+        active = self._pdf_backend.name if self._pdf_backend is not None else None
         return {
             "python-docx": {"installed": self._deps["docx"], "for": "DOCX files"},
-            "PyMuPDF": {"installed": self._deps["fitz"], "for": "PDF files"},
+            "PDF backend": {
+                "installed": self._pdf_backend is not None,
+                "active": active,
+                "available": [name for name, ok in backends.items() if ok],
+                "for": "PDF files",
+            },
+            "PyMuPDF": {"installed": backends["pymupdf"], "for": "PDF files (optional, beste Qualität)"},
             "openpyxl": {"installed": self._deps["openpyxl"], "for": "Excel files"},
             "pytesseract": {"installed": self._deps["pytesseract"], "for": "OCR (image PDFs)"},
             "extract-msg": {"installed": self._deps["extract_msg"], "for": "Outlook MSG files"},

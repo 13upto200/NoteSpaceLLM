@@ -53,6 +53,7 @@ class AppConfig:
         "ollama_credential_id": "",
         "embedding_model": "nomic-embed-text",
         "claude_code_mode": "api",
+        "pdf_backend": "auto",
         "active_profile": "",
         "profiles": {},
     }
@@ -277,6 +278,15 @@ class AppConfig:
     @claude_code_mode.setter
     def claude_code_mode(self, value: str) -> None:
         self._data["claude_code_mode"] = value
+
+    @property
+    def pdf_backend(self) -> str:
+        """PDF engine: auto|pymupdf|pypdfium2|pypdf."""
+        return self._data.get("pdf_backend", "auto")
+
+    @pdf_backend.setter
+    def pdf_backend(self, value: str) -> None:
+        self._data["pdf_backend"] = value
 
     @property
     def profiles(self) -> Dict[str, dict]:

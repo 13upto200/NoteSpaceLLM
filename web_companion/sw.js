@@ -1,7 +1,7 @@
-const CACHE_NAME = "notespacellm-companion-v4";
+const CACHE_NAME = "notespacellm-companion-v5";
 // Inhalts-Hash aller ASSETS-Dateien inkl. Manifest und Icons (web_companion/tests/sw_asset_hash.test.mjs prueft ihn):
 // aendert sich eine davon, CACHE_NAME erhoehen, sonst behalten installierte PWAs den alten Code.
-const ASSET_HASH = '37fb40ab6f8a'; // eslint-disable-line no-unused-vars
+const ASSET_HASH = 'd3303b53fea6'; // eslint-disable-line no-unused-vars
 const ASSETS = [
   "./",
   "./index.html",
@@ -35,6 +35,15 @@ self.addEventListener("activate", (event) => {
 
 self.addEventListener("fetch", (event) => {
   event.respondWith(
-    caches.match(event.request, { ignoreSearch: true }).then((cached) => cached || fetch(event.request))
+    caches.match(event.request, { ignoreSearch: true }).then((cached) =>
+      cached ||
+      fetch(event.request).catch(() =>
+        new Response("Offline", {
+          status: 503,
+          statusText: "Service Unavailable",
+          headers: { "Content-Type": "text/plain; charset=utf-8" },
+        })
+      )
+    )
   );
 });

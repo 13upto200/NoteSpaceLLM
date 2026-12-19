@@ -11,6 +11,8 @@ import tempfile
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+from src.reports.exporter import ReportExporter
+
 
 # ===== AppConfig Profile-Tests (kein PySide6 nötig) =====
 
@@ -111,10 +113,13 @@ class TestAppConfigProfiles:
 class TestExportDialogLogic:
     """Export-Dateinamen-Logik (Source-Code-Analyse)."""
 
+    def _get_main_window_source(self) -> str:
+        fpath = Path(__file__).resolve().parents[1] / "src" / "gui" / "main_window.py"
+        return fpath.read_text(encoding="utf-8")
+
     def test_export_uses_save_dialog_for_single_format(self):
         """_on_export_requested muss QFileDialog.getSaveFileName für 1 Format nutzen."""
-        with open("src/gui/main_window.py", "r", encoding="utf-8") as f:
-            source = f.read()
+        source = self._get_main_window_source()
 
         export_start = source.index("def _on_export_requested(self")
         export_end = source.index("\n    def ", export_start + 10)
@@ -125,8 +130,7 @@ class TestExportDialogLogic:
 
     def test_export_uses_inputdialog_for_multi_format(self):
         """_on_export_requested muss QInputDialog für mehrere Formate nutzen."""
-        with open("src/gui/main_window.py", "r", encoding="utf-8") as f:
-            source = f.read()
+        source = self._get_main_window_source()
 
         export_start = source.index("def _on_export_requested(self")
         export_end = source.index("\n    def ", export_start + 10)
@@ -137,8 +141,7 @@ class TestExportDialogLogic:
 
     def test_export_cancellable_returns_early(self):
         """Wenn User Dialog abbricht (filepath=''), wird Export abgebrochen."""
-        with open("src/gui/main_window.py", "r", encoding="utf-8") as f:
-            source = f.read()
+        source = self._get_main_window_source()
 
         export_start = source.index("def _on_export_requested(self")
         export_end = source.index("\n    def ", export_start + 10)
@@ -150,8 +153,7 @@ class TestExportDialogLogic:
 
     def test_export_rename_button_in_profile_dialog(self):
         """LLM-Settings-Dialog hat Umbenennen-Button für Profile."""
-        with open("src/gui/main_window.py", "r", encoding="utf-8") as f:
-            source = f.read()
+        source = self._get_main_window_source()
 
         llm_settings_start = source.index("def _llm_settings(self):")
         llm_settings_end = source.index("\n    def _show_about", llm_settings_start)
@@ -186,3 +188,37 @@ class TestExportIntegration:
         assert "#" not in result
         assert "**" not in result
         assert "`" not in result
+
+    def test_markdown_export_quotes_yaml_metadata(self, tmp_path):
+        """Titel/Autor mit Newlines und Doppelpunkt dürfen den YAML-Header nicht brechen."""
+        exporter = ReportExporter(tmp_path)
+
+        [result] = exporter.export(
+            "# Bericht\n\nInhalt",
+            "yaml-header",
+            ["md"],
+            title='Titel:\n<LLM>',
+            author='Autor:in "A"'
+        )
+
+        assert result.success is True
+        written = result.filepath.read_text(encoding="utf-8")
+        assert 'title: "Titel:\\n<LLM>"' in written
+        assert 'author: "Autor:in \\"A\\""' in written
+        assert "<LLM>\nauthor:" not in written
+
+    def test_html_export_escapes_title_markup(self, tmp_path):
+        """HTML-Metadaten dürfen Titel-Markup nicht als echtes HTML interpretieren."""
+        exporter = ReportExporter(tmp_path)
+
+        [result] = exporter.export(
+            "# Bericht",
+            "html-title",
+            ["html"],
+            title="<think>: Titel & Test"
+        )
+
+        assert result.success is True
+        written = result.filepath.read_text(encoding="utf-8")
+        assert "<title>&lt;think&gt;: Titel &amp; Test</title>" in written
+        assert "<title><think>: Titel & Test</title>" not in written

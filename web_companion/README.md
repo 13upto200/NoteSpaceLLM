@@ -11,7 +11,9 @@ Review-Notizen.
 - mobile Lesbarkeit für Android, iOS und Browser
 - Bericht, Dokumentmetadaten und ausgewählte Auszüge anzeigen
 - importierte Workspace-Inhalte nur in der aktuellen Sitzung anzeigen; nach einem Neustart erneut importieren
-- eigene Review-Notizen lokal speichern und als Markdown exportieren
+- eigene Review-Notizen lokal speichern und als Markdown-Datei über den
+  mobilen System-Share-Sheet teilen; ohne File-Share-Unterstützung bleibt der
+  lokale Download-Fallback erhalten
 - DE/EN/ES/ZH-Hans/JA/RU-Oberfläche mit Browser-/Workspace-Locale und
   manuellem Sprachumschalter
 
@@ -42,6 +44,8 @@ Der konkrete Android-/iOS-PWA-Ablauf steht in `PWA_TESTPLAN.md`.
 ## Scope des ersten Strangs
 
 - kein Upload auf entfernte Server
+- eine Weitergabe über den System-Share-Sheet erfolgt nur nach bewusstem
+  Button-Klick und an die vom Nutzer gewählte Ziel-App
 - keine Bearbeitung des Workspaces im Browser
 - keine vollständigen Rohdokumente, Vektordatenbanken oder gespeicherten API-Schlüsselfelder im Workspace-Export. Frei verfasste Berichte und Chats können dennoch Geheimnisse enthalten; prüfe sie vor dem Weitergeben.
 - Workspace-Payloads werden nicht dauerhaft im Browser gespeichert; Review-Notizen und UI-Sprache sind separate lokale Daten

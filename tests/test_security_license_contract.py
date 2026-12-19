@@ -28,8 +28,10 @@ def test_declared_dependency_version_constraints() -> None:
     assert any("PySide6>=6.5.0" in d for d in deps), (
         "pyproject.toml must retain the declared PySide6 lower bound"
     )
-    assert any("PyMuPDF>=1.24.10" in d for d in deps), (
-        "pyproject.toml dependencies must declare PyMuPDF>=1.24.10"
+    for backend in ("pypdfium2>=5.11.0", "pypdf>=6.21.4"):
+        assert backend in deps, f"pyproject.toml dependencies must declare {backend}"
+    assert not any(d.lower().startswith("pymupdf") for d in deps), (
+        "PyMuPDF is an optional backend and must not be a default dependency"
     )
     assert any("openpyxl>=3.1.3" in d for d in deps), (
         "pyproject.toml must retain the declared openpyxl lower bound"
@@ -55,7 +57,9 @@ def test_declared_dependency_version_constraints() -> None:
 
     req_text = (PROJECT_ROOT / "requirements.txt").read_text(encoding="utf-8")
     assert "PySide6>=6.5.0" in req_text, "requirements.txt must declare PySide6>=6.5.0"
-    assert "PyMuPDF>=1.24.10" in req_text, "requirements.txt must declare PyMuPDF>=1.24.10"
+    for backend in ("pypdfium2>=5.11.0", "pypdf>=6.21.4"):
+        assert backend in req_text, f"requirements.txt must declare {backend}"
+    assert "pymupdf" not in req_text.lower(), "PyMuPDF belongs in requirements-optional.txt"
     assert "openpyxl>=3.1.3" in req_text, "requirements.txt must declare openpyxl>=3.1.3"
     assert "chromadb>=0.5.4" in req_text, "requirements.txt must declare chromadb>=0.5.4"
     assert "keyring>=25.7.0" in req_text, "requirements.txt must declare keyring>=25.7.0"
@@ -71,6 +75,8 @@ def test_selected_declared_dependency_license_notes() -> None:
         "PySide6",
         "shiboken6",
         "PyMuPDF",
+        "pypdfium2",
+        "pypdf",
         "python-docx",
         "openpyxl",
         "extract-msg",

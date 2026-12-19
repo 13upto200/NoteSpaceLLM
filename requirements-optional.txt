@@ -1,0 +1,11 @@
+# NoteSpaceLLM: optionale Abhängigkeiten
+# =======================================
+# Diese Pakete gehören nicht zur Standardinstallation. Für sie gelten eigene Lizenzen.
+
+# Weiteres PDF-Backend. Ist es installiert, wählt pdf_backend = auto es zuerst;
+# ohne PyMuPDF liest die App PDFs mit pypdfium2 (auch für OCR) oder pypdf.
+PyMuPDF>=1.26.7
+
+# OCR für bildbasierte PDFs (Scans); Tesseract selbst muss zusätzlich installiert sein.
+# pytesseract>=0.3.10
+# Pillow>=10.2.0
