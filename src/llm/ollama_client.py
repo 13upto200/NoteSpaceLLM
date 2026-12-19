@@ -8,12 +8,42 @@ Connects to a local Ollama instance for LLM inference.
 """
 
 import json
+import socket
 import time
 from typing import Iterator, Optional
 import urllib.request
 import urllib.error
+from urllib.parse import urlsplit
 
 from .client import LLMClient
+
+
+def endpoint_name(url: str) -> str:
+    """Rechner und Port einer URL, ohne Zugangsdaten und Pfad."""
+    try:
+        parts = urlsplit(url)
+        host, port = parts.hostname, parts.port
+    except ValueError:
+        host, port = None, None
+    if not host:
+        return "ungültiger Adresse"
+    return f"{host}:{port}" if port else host
+
+
+def describe_connection_error(exc: Exception) -> str:
+    """Grund eines fehlgeschlagenen Abrufs in Worten, ohne URL, Schlüssel oder Fehlertext."""
+    if isinstance(exc, urllib.error.HTTPError):
+        if exc.code in (401, 403):
+            return "Zugriff verweigert, bitte den API-Key prüfen"
+        return f"der Server antwortet mit HTTP {exc.code}"
+    reason = getattr(exc, "reason", exc)
+    if isinstance(reason, socket.gaierror):
+        return "der Rechnername wurde nicht gefunden"
+    if isinstance(reason, TimeoutError):
+        return "keine Antwort"
+    if isinstance(reason, ConnectionRefusedError):
+        return "Verbindung abgelehnt; Ollama läuft dort nicht oder nimmt nur lokale Verbindungen an"
+    return type(exc).__name__
 
 
 class OllamaClient(LLMClient):
@@ -26,6 +56,8 @@ class OllamaClient(LLMClient):
     DEFAULT_URL = "http://localhost:11434"
     # Nach einer fehlgeschlagenen Prüfung frühestens nach so vielen Sekunden erneut prüfen
     RECHECK_INTERVAL = 5.0
+    # Grund der letzten fehlgeschlagenen Prüfung, leer nach einer erfolgreichen
+    last_error = ""
 
     def __init__(self, model: str = "llama3", base_url: str = DEFAULT_URL,
                  api_key: str = ""):
@@ -58,8 +90,10 @@ class OllamaClient(LLMClient):
                                         headers=self._auth_headers())
             with urllib.request.urlopen(req, timeout=5) as response:
                 self._is_available = response.status == 200
-        except Exception:
+            self.last_error = ""
+        except Exception as exc:  # noqa: BLE001 - only a sanitized reason is kept
             self._is_available = False
+            self.last_error = describe_connection_error(exc)
         self._last_check = time.monotonic()
 
     def _ensure_available(self) -> bool:
