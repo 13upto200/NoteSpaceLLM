@@ -16,7 +16,7 @@ license-files = [
     "THIRD_PARTY_LICENSES.txt"
 ]
 authors = [
-    { name = "Lukas Geiger", email = "lukas@um-bruch.org" }
+    { name = "Lukas Geiger", email = "kontakt@lukas-geiger-ai.de" }
 ]
 keywords = [
     "notebooklm-alternative",
