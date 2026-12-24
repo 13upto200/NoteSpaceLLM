@@ -198,6 +198,5 @@ def test_security_policy_bilingual_reporting_channels() -> None:
 
     assert "## Deutsch" in text
     assert "## English" in text
-    assert "security@file-bricks.org" in text
-    assert "support@lukasgeiger.com" in text
+    assert "kontakt@lukas-geiger-ai.de" in text
     assert "https://github.com/file-bricks/NoteSpaceLLM/security/advisories" in text

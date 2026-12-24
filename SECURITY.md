@@ -1,5 +1,9 @@
 # Security Policy / Sicherheitsrichtlinie
 
+> **Response times:** This is a small open-source project. All response times named in this repository are goals, not commitments.
+>
+> **Antwortzeiten:** Dies ist ein kleines Open-Source-Projekt. Alle in diesem Repository genannten Antwortzeiten sind Ziele, keine Zusagen.
+
 Stand: 2026-10-12 | Deutsch / English
 
 ---
@@ -29,8 +33,8 @@ Wenn Sie eine Sicherheitslücke in NoteSpaceLLM entdecken, melden Sie diese bitt
 1. **Bevorzugter Meldeweg**: Nutzen Sie die private Schwachstellenmeldung auf GitHub:
    [GitHub Security Advisory Einreichung](https://github.com/file-bricks/NoteSpaceLLM/security/advisories)
 2. **E-Mail-Kontakt**: Sollte GitHub nicht verfügbar sein, kontaktieren Sie uns direkt unter:
-   `security@file-bricks.org`
-3. **Dach- und Fallback-Kontakt**: `support@lukasgeiger.com`
+   `kontakt@lukas-geiger-ai.de`
+3. **Dach- und Fallback-Kontakt**: `kontakt@lukas-geiger-ai.de`
 
 **Bitte eröffnen Sie keine öffentlichen Issues für ungepatchte Sicherheitslücken.**
 
@@ -70,8 +74,7 @@ If you discover a security vulnerability in NoteSpaceLLM, please report it confi
 
 1. **Preferred Method**: Submit a private advisory via GitHub:
    [GitHub Security Advisory Submission](https://github.com/file-bricks/NoteSpaceLLM/security/advisories)
-2. **Direct Security Email**: `security@file-bricks.org`
-3. **Umbrella / Fallback Contact**: `support@lukasgeiger.com`
+2. **Direct Security Email**: `kontakt@lukas-geiger-ai.de`
 
 **Please do not open public issues for undisclosed security vulnerabilities.**
 
