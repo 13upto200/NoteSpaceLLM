@@ -129,8 +129,7 @@ def test_security_reporting_links_are_present():
     sec_content = security_file.read_text(encoding="utf-8")
 
     assert "https://github.com/file-bricks/NoteSpaceLLM/security/advisories" in sec_content
-    assert "security@file-bricks.org" in sec_content
-    assert "support@lukasgeiger.com" in sec_content
+    assert "kontakt@lukas-geiger-ai.de" in sec_content
 
 
 def test_marketing_log_present_and_well_formed():
