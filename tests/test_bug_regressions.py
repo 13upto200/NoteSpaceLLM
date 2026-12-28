@@ -1,24 +1,17 @@
-"""Der Pandoc-Aufruf im Hauptfenster hat ein Zeitlimit."""
-import unittest
-from pathlib import Path
+"""Der Pandoc-Aufruf hat ein Zeitlimit, auch aus dem Hauptfenster."""
+import subprocess
+from types import SimpleNamespace
 
-GUI_SRC = Path(__file__).parent.parent / "src" / "gui"
-MAIN_WIN = GUI_SRC / "main_window.py"
-
-
-class TestD3MainWindowPandoc(unittest.TestCase):
-    def _src(self):
-        return MAIN_WIN.read_text(encoding="utf-8")
-
-    def test_pandoc_subprocess_has_timeout(self):
-        src = self._src()
-        pandoc_idx = src.find("'pandoc'")
-        self.assertGreater(pandoc_idx, 0,
-                           "main_window: pandoc-Aufruf nicht gefunden")
-        block = src[pandoc_idx:pandoc_idx + 300]
-        self.assertIn("timeout=", block,
-                      "main_window: pandoc subprocess.run ohne timeout= — BUG-D3")
+import pytest
 
 
-if __name__ == "__main__":
-    unittest.main()
+def test_pandoc_from_the_main_window_has_a_timeout(tmp_path, monkeypatch):
+    pytest.importorskip("PySide6")
+    from src.gui.main_window import MainWindow
+
+    def fake_run(command, **kwargs):
+        raise subprocess.TimeoutExpired(command, kwargs["timeout"])
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    with pytest.raises(RuntimeError, match="Zeitlimit"):
+        MainWindow._export_pdf(SimpleNamespace(_report_asset_dir=None), "Text", tmp_path / "a.pdf")

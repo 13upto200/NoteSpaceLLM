@@ -410,6 +410,10 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
         self._projects_dir = Path.home() / "NoteSpaceLLM" / "projects"
         self._projects_dir.mkdir(parents=True, exist_ok=True)
 
+        # Eigene Workflows gelten für alle Projekte, ihre Läufe liegen im jeweiligen Projekt
+        from ..core.workflow import WorkflowLibrary
+        self._workflow_library = WorkflowLibrary(Path.home() / "NoteSpaceLLM" / "workflows")
+
         self._project_manager = ProjectManager(self._projects_dir)
         self._current_project: Optional[Project] = None
 
@@ -421,6 +425,8 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
         self._extraction_worker = None
         self._index_worker = None
         self._model_load_worker = None
+        # Laufordner, aus dem der angezeigte Bericht seine Bilder bezieht
+        self._report_asset_dir: Optional[Path] = None
         # Hält alle QThread-Worker bis zu ihrem finished-Signal am Leben
         self._workers = {}
         # Callbacks von _extract_all_text-Aufrufen, die auf einen laufenden Worker warten
@@ -538,6 +544,27 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
         refresh_action.triggered.connect(self._refresh_models)
         llm_menu.addAction(refresh_action)
 
+        # Graphics menu
+        graphics_menu = menubar.addMenu("&Grafik")
+
+        image_action = QAction("&Bild erzeugen...", self)
+        image_action.triggered.connect(lambda: self._request_graphic("image"))
+        graphics_menu.addAction(image_action)
+
+        chart_action = QAction("&Diagramm oder Funktionsgraph...", self)
+        chart_action.triggered.connect(lambda: self._request_graphic("chart"))
+        graphics_menu.addAction(chart_action)
+
+        graphics_menu.addSeparator()
+
+        runs_action = QAction("Frühere &Läufe...", self)
+        runs_action.triggered.connect(lambda: self._show_workflow_runs())
+        graphics_menu.addAction(runs_action)
+
+        engine_action = QAction("Bild-Engine &einrichten...", self)
+        engine_action.triggered.connect(self._image_engine_settings)
+        graphics_menu.addAction(engine_action)
+
         # RAG menu
         rag_menu = menubar.addMenu("&RAG")
 
@@ -613,9 +640,10 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
         report_btn.setToolTip(
             "Schritt 3 — Bericht per LLM generieren\n"
             "Löst fehlende Textextraktion automatisch aus.\n"
-            "Nutzt Hauptfragestellung + Detailanalysen aus dem Workflow-Panel."
+            "Nutzt Hauptfragestellung + Detailanalysen aus dem Workflow-Panel.\n"
+            "Ist ein eigener Workflow gewählt, startet dieser."
         )
-        report_btn.triggered.connect(self._generate_report)
+        report_btn.triggered.connect(lambda: self._start_workflow())
         toolbar.addAction(report_btn)
 
         toolbar.addSeparator()
@@ -649,7 +677,7 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
         # Center: Workflow + Chat
         center_splitter = QSplitter(Qt.Orientation.Vertical)
 
-        self.workflow_panel = WorkflowPanel()
+        self.workflow_panel = WorkflowPanel(library=self._workflow_library)
         center_splitter.addWidget(self.workflow_panel)
 
         self.chat_panel = ChatPanel()
@@ -693,7 +721,9 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
         self.document_panel.files_added.connect(self._on_files_added)
 
         # Workflow panel signals
-        self.workflow_panel.start_requested.connect(self._generate_report)
+        self.workflow_panel.start_requested.connect(self._start_workflow)
+        self.workflow_panel.runs_requested.connect(self._show_workflow_runs)
+        self.workflow_panel.workflow_changed.connect(self._on_workflow_changed)
 
         # Chat panel signals
         self.chat_panel.message_sent.connect(self._on_chat_message)
@@ -703,7 +733,9 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
         self.output_panel.prompt_export_requested.connect(self._export_prompt)
 
     def _create_default_project(self):
-        """Create a default project on startup."""
+        """Create a default project on startup, unless one is already open."""
+        if self._current_project:
+            return
         project = self._project_manager.create_project(
             "Neues Projekt",
             "Was soll analysiert werden?",
@@ -719,6 +751,9 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
         self.document_panel.set_managers(project.documents, project.subqueries)
         if load_main_question:
             self.workflow_panel.set_main_question(project.main_question)
+            self.workflow_panel.select_workflow(project.workflow_id)
+        else:
+            self._on_workflow_changed(self.workflow_panel.workflow_combo.currentData())
 
         # RAG-Engine (oder None) und Dokument-Manager immer an alle Konsumenten geben
         self._connect_rag_engine()
@@ -1502,7 +1537,8 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
             filepath.parent.mkdir(parents=True, exist_ok=True)
             try:
                 if fmt == "md":
-                    filepath.write_text(content, encoding="utf-8")
+                    ReportExporter.write_markdown_with_assets(
+                        content, filepath, self._report_asset_dir)
                     exported.append(filepath.name)
 
                 elif fmt == "txt":
@@ -1553,7 +1589,7 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
         from ..reports.exporter import ReportExporter
 
         title = self._current_project.name if self._current_project else "Bericht"
-        return ReportExporter.render_html_document(content, title)
+        return ReportExporter.render_html_document(content, title, self._report_asset_dir)
 
     def _export_pdf(self, content: str, filepath: Path) -> None:
         """Export to PDF via pandoc.
@@ -1561,38 +1597,28 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
         Raises:
             RuntimeError: mit verständlicher Fehlermeldung, wenn der Export scheitert
         """
-        import subprocess
-        import tempfile
+        from ..reports.exporter import ReportExporter
 
-        with tempfile.NamedTemporaryFile(mode='w', suffix='.md', delete=False, encoding='utf-8') as f:
-            f.write(content)
-            md_path = f.name
-
-        try:
-            result = subprocess.run(
-                ['pandoc', md_path, '-o', str(filepath)],
-                capture_output=True,
-                timeout=120,
-            )
-        except FileNotFoundError:
-            raise RuntimeError("pandoc nicht gefunden – bitte pandoc installieren") from None
-        except subprocess.TimeoutExpired:
-            raise RuntimeError("pandoc hat das Zeitlimit (120 s) überschritten") from None
-        finally:
-            Path(md_path).unlink(missing_ok=True)
-
-        if result.returncode != 0:
-            stderr = (result.stderr or b"").decode("utf-8", errors="replace").strip()
-            raise RuntimeError(f"pandoc-Fehler: {stderr[:500] or f'Exit-Code {result.returncode}'}")
+        ReportExporter.write_pandoc_pdf(content, filepath, self._report_asset_dir)
 
     def _export_docx(self, content: str, filepath: Path) -> bool:
         """Export to DOCX."""
         try:
+            import re
+
             from docx import Document
+            from docx.shared import Inches
+
+            from ..reports.exporter import ReportExporter
 
             doc = Document()
             for line in content.split('\n'):
-                if line.startswith('# '):
+                image = re.fullmatch(r'!\[[^\]]*\]\(([^)]+)\)', line.strip())
+                path = ReportExporter.asset_path(
+                    self._report_asset_dir, image.group(1)) if image else None
+                if path and path.suffix.lower() != ".webp":
+                    doc.add_picture(str(path), width=Inches(6))
+                elif line.startswith('# '):
                     doc.add_heading(line[2:], level=1)
                 elif line.startswith('## '):
                     doc.add_heading(line[3:], level=2)
@@ -1796,6 +1822,198 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
             lambda: self.statusbar.showMessage(f"Analysen abgeschlossen: {total}"))
         self._start_tracked_worker("_analysis_worker", worker)
 
+    # ==================== Eigene Workflows ====================
+
+    def _on_workflow_changed(self, workflow_id: str):
+        """Merkt sich die Auswahl im Projekt."""
+        if self._current_project and workflow_id:
+            self._current_project.workflow_id = workflow_id
+
+    def _start_workflow(self):
+        """Startet den gewählten Workflow; Vorlagen erzeugen den Bericht wie bisher."""
+        workflow = self.workflow_panel.get_current_workflow()
+        if workflow is not None and workflow.is_custom:
+            self._run_workflow(workflow, self.workflow_panel.get_main_question())
+        else:
+            self._generate_report()
+
+    def _run_store(self):
+        """Laufablage des aktuellen Projekts oder None."""
+        from ..core.workflow_runner import RunStore
+
+        directory = self._project_manager.current_directory()
+        return RunStore(directory) if directory else None
+
+    def _run_workflow(self, workflow, input_text: str):
+        """Führt einen eigenen Workflow im Hintergrund aus und protokolliert ihn im Projekt."""
+        if not self._current_project:
+            return
+        if self._report_worker and self._report_worker.isRunning():
+            QMessageBox.information(
+                self, "Workflow", "Es läuft bereits ein Bericht oder Workflow. Bitte warten.")
+            return
+        store = self._run_store()
+        if store is None:
+            QMessageBox.warning(self, "Workflow", "Der Projektordner wurde nicht gefunden.")
+            return
+        if not self._llm_client:
+            self._init_llm_client()
+
+        project = self._current_project
+        self.output_panel.clear_content()
+        self._report_asset_dir = None
+        self.workflow_panel.reset_step_statuses()
+        self.output_panel.set_status(f"„{workflow.name}“ wird vorbereitet...")
+
+        def _start():
+            if not self._close_pending and self._current_project is project:
+                self._run_workflow_step2(store, project, workflow, input_text)
+
+        if any(step.step_type == "extract" for step in workflow.steps):
+            self._extract_all_text(on_complete=_start)
+        else:
+            _start()
+
+    def _run_workflow_step2(self, store, project, workflow, input_text: str):
+        """Startet den Lauf, sobald die Dokumente gelesen sind."""
+        from ..core.workflow_runner import DocumentInput
+        from ..llm.image_engine import image_engine_from_config
+        from .workflow_runs import WorkflowRunWorker
+
+        if self._report_worker and self._report_worker.isRunning():
+            self.output_panel.set_status("Es läuft bereits ein anderer Bericht oder Workflow.")
+            return
+        documents = [
+            DocumentInput(d.name, Path(d.path), d.extracted_text, d.content_hash)
+            for d in project.documents.selected_documents if not d.is_directory
+        ]
+        settings = project.settings
+        worker = WorkflowRunWorker(
+            store, workflow, input_text, documents, self._llm_client, image_engine_from_config(),
+            {"provider": settings.llm_provider, "model": settings.llm_model},
+            self._subquery_text())
+        worker.step_changed.connect(self._on_workflow_step)
+        worker.text_chunk.connect(lambda chunk: self._on_workflow_text(project, chunk))
+        worker.run_finished.connect(
+            lambda record: self._on_workflow_finished(store, project, record))
+        worker.run_failed.connect(self._on_report_error)
+        self._workflow_run_names = {s.id: s.name for s in workflow.steps}
+        self._workflow_run_id = workflow.id
+        self._start_tracked_worker("_report_worker", worker)
+
+    def _on_workflow_text(self, project, chunk: str):
+        """Zeigt entstehenden Text nur in dem Projekt, zu dem der Lauf gehört."""
+        if self._current_project is project:
+            self.output_panel.append_content(chunk)
+
+    def _on_workflow_step(self, step_id: str, status: str):
+        """Zeigt den Fortschritt eines Laufs."""
+        current = self.workflow_panel.get_current_workflow()
+        if current is not None and current.id == self._workflow_run_id:
+            self.workflow_panel.update_step_status(step_id, status)
+        if status == "running":
+            name = self._workflow_run_names.get(step_id, "")
+            self.output_panel.set_status(f"Schritt: {name}...")
+            self.statusbar.showMessage(f"Workflow läuft: {name}")
+
+    def _on_workflow_finished(self, store, project, record):
+        """Zeigt das Ergebnis eines Laufs, wenn sein Projekt noch offen ist."""
+        from ..core.workflow_runner import STATUS_LABELS
+
+        label = STATUS_LABELS.get(record.status, record.status)
+        message = f"„{record.workflow_name}“: {label}"
+        if record.error:
+            message += f" – {record.error}"
+        self.statusbar.showMessage(message)
+        if self._current_project is not project:
+            return
+        self._report_asset_dir = store.run_directory(record.id)
+        self.output_panel.set_content(record.to_markdown())
+        self.output_panel.set_status(message)
+        if self._close_pending:
+            return
+        if any(a.kind == "image" for a in record.artifacts):
+            self._show_workflow_runs(record.id)
+
+    def _show_workflow_runs(self, select_run: str = ""):
+        """Öffnet die Läufe des aktuellen Projekts."""
+        from .workflow_runs import WorkflowRunsDialog
+
+        store = self._run_store()
+        if store is None:
+            return
+        dialog = WorkflowRunsDialog(store, self, select_run)
+        dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        dialog.rerun_requested.connect(self._load_run_for_repeat)
+        dialog.show()
+
+    def _load_run_for_repeat(self, record):
+        """Lädt Workflow und Eingabe eines früheren Laufs zum Ändern und Starten."""
+        from ..core.workflow import Workflow
+
+        recorded = Workflow.from_dict(record.workflow)
+        self.workflow_panel.load_question(record.input)
+        if self.workflow_panel.select_workflow(recorded.id):
+            current = self.workflow_panel.get_current_workflow()
+            if current.definition() == recorded.definition() or self._keep_current_version():
+                self.statusbar.showMessage(
+                    "Workflow und Eingabe geladen. Eingabe ändern und Workflow starten.")
+                return
+            recorded = recorded.copy_as_custom(f"{recorded.name} (Fassung aus dem Lauf)")
+        # Gelöschter oder geänderter Workflow, Einzelgrafik: die protokollierte Fassung nehmen
+        self.workflow_panel.add_workflow(recorded)
+        self.workflow_panel.select_workflow(recorded.id)
+        self.statusbar.showMessage(
+            "Fassung aus dem Lauf geladen. Dauerhaft behalten: Workflow bearbeiten → Speichern.")
+
+    def _keep_current_version(self) -> bool:
+        """Fragt, welche Fassung eines inzwischen geänderten Workflows gelten soll."""
+        box = QMessageBox(self)
+        box.setWindowTitle("Workflow wiederholen")
+        box.setText("Der Workflow wurde seit diesem Lauf geändert. Welche Fassung soll gelten?")
+        current = box.addButton("Aktuelle Fassung", QMessageBox.ButtonRole.AcceptRole)
+        box.addButton("Fassung aus dem Lauf", QMessageBox.ButtonRole.ActionRole)
+        box.exec()
+        return box.clickedButton() is current
+
+    def _request_graphic(self, kind: str):
+        """Erzeugt ein einzelnes Bild oder Diagramm direkt aus dem Notebook."""
+        if not self._current_project:
+            return
+        from ..core.tables import TABLE_FILE_SUFFIXES
+        from .graphics_dialogs import GraphicRequestDialog
+
+        tables = [d.name for d in self._current_project.documents.selected_documents
+                  if d.extension.lower() in TABLE_FILE_SUFFIXES]
+        dialog = GraphicRequestDialog(kind, tables, self)
+        if dialog.exec():
+            self._run_workflow(dialog.workflow(), dialog.input_text)
+
+    def _image_engine_settings(self):
+        """Dialog für Adresse, Modell und Größe der Bild-Engine."""
+        from ..core.app_config import get_app_config
+        from .graphics_dialogs import ImageEngineDialog
+
+        config = get_app_config()
+        dialog = ImageEngineDialog(
+            config.image_engine_url, config.image_engine_model, config.image_engine_size,
+            lambda worker: self._start_tracked_worker(None, worker), self)
+        if not dialog.exec():
+            return
+        engine = dialog.engine()
+        config.image_engine_url = engine.base_url
+        config.image_engine_model = engine.model
+        config.image_engine_size = engine.size
+        try:
+            config.save()
+        except Exception as exc:  # noqa: BLE001 - Grund ohne Pfade oder Schlüssel nennen
+            logger.error("Saving the image engine settings failed (%s).", type(exc).__name__)
+            QMessageBox.warning(self, "Bild-Engine",
+                                f"Die Einstellung wurde nicht gespeichert ({type(exc).__name__}).")
+            return
+        self.statusbar.showMessage(
+            f"Bild-Engine: {engine.name}" if engine.is_configured else "Keine Bild-Engine")
+
     def _generate_report(self):
         """Generate the main report (fully async, no GUI freeze)."""
         if not self._current_project:
@@ -1817,11 +2035,24 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
                 return
 
         self.output_panel.clear_content()
+        self._report_asset_dir = None
         self.output_panel.set_status("Vorbereitung: Extrahiere Texte...")
         self.statusbar.showMessage("Bericht wird vorbereitet...")
 
         # Step 1: Extract text (async) -> Step 2: Build & send prompt
         self._extract_all_text(on_complete=self._generate_report_step2)
+
+    def _subquery_text(self) -> str:
+        """Fertige Detailanalysen des Projekts als Text für das Sprachmodell."""
+        text = ""
+        for doc_id, results in self._current_project.subqueries.get_results_for_report().items():
+            doc = self._current_project.documents.get_document(doc_id)
+            doc_name = doc.name if doc else doc_id
+            for r in results:
+                text += f"\n--- Detailanalyse: {doc_name} ({r['type']}) ---\n"
+                text += f"Frage: {r['query']}\n"
+                text += f"Ergebnis: {r['result']}\n"
+        return text
 
     def _generate_report_step2(self):
         """Build prompt and start LLM generation (called after extraction)."""
@@ -1844,16 +2075,7 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
             QMessageBox.warning(self, "Bericht", "Keine extrahierten Texte vorhanden.")
             return
 
-        # Collect sub-query results
-        subquery_results = self._current_project.subqueries.get_results_for_report()
-        subquery_content = ""
-        for doc_id, results in subquery_results.items():
-            doc = self._current_project.documents.get_document(doc_id)
-            doc_name = doc.name if doc else doc_id
-            for r in results:
-                subquery_content += f"\n--- Detailanalyse: {doc_name} ({r['type']}) ---\n"
-                subquery_content += f"Frage: {r['query']}\n"
-                subquery_content += f"Ergebnis: {r['result']}\n"
+        subquery_content = self._subquery_text()
 
         # Build final prompt
         prompt = f"""Du bist ein erfahrener Analyst und erstellst professionelle Berichte.

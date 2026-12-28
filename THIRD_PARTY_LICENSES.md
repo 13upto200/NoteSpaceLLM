@@ -28,6 +28,7 @@ pypdfium2, das optionale PyMuPDF und die Qt-for-Python-Pakete haben eigene Lizen
 | `python-docx` | `>=1.1.0` | MIT | Word (.docx) Extraktion und Berichtsgenerierung |
 | `openpyxl` | `>=3.1.3` | MIT | Excel (.xlsx) Analyse |
 | `extract-msg` | `>=0.48.0` | MIT | Outlook E-Mail (.msg) Extraktion |
+| `matplotlib` | `>=3.8.0` | Matplotlib License (PSF-basiert, BSD-kompatibel) | Diagramme und Funktionsgraphen |
 | `langchain` | `>=0.3.0` | MIT | Prompt-Orchestrierung und Document-Pipeline |
 | `langchain-core` | `>=0.3.0` | MIT | Basis-Schnittstellen für RAG und Chat |
 | `langchain-community` | `>=0.3.0` | MIT | Community-Treiber und Dokumentenlader |

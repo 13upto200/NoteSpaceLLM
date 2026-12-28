@@ -8,160 +8,29 @@ Features:
 - Report type selection
 - Visual workflow display with steps
 - Step status indicators
-- Interactive step editing
+- Own workflows: create, edit, save, delete and run again
 """
 
-import json
-from pathlib import Path
-from typing import Dict, List, Optional, Callable
-from dataclasses import dataclass, field
+from typing import List, Optional
+
+from ..core.workflow import (
+    DEFAULT_WORKFLOWS, Workflow, WorkflowError, WorkflowLibrary, WorkflowStep
+)
 
 try:
     from PySide6.QtWidgets import (
         QWidget, QVBoxLayout, QHBoxLayout, QLabel, QComboBox,
         QPushButton, QFrame, QScrollArea, QGroupBox, QTextEdit,
-        QSplitter, QListWidget, QListWidgetItem, QDialog,
-        QFormLayout, QLineEdit, QSpinBox, QCheckBox, QDialogButtonBox
+        QDialog, QFormLayout, QMessageBox
     )
-    from PySide6.QtCore import Qt, Signal, QSize
-    from PySide6.QtGui import QPainter, QColor, QPen, QFont
+    from PySide6.QtCore import Qt, Signal
+    from PySide6.QtGui import QTextCursor
     PYSIDE_AVAILABLE = True
 except ImportError:
     PYSIDE_AVAILABLE = False
     class QWidget: pass
     class Signal:
         def __init__(self, *args): pass
-
-
-@dataclass
-class WorkflowStep:
-    """A single step in a workflow."""
-    id: str
-    name: str
-    description: str
-    step_type: str  # extract, analyze, synthesize, format
-    config: Dict = field(default_factory=dict)
-    status: str = "pending"  # pending, running, completed, error
-    result: str = ""
-    order: int = 0
-
-    def to_dict(self) -> dict:
-        return {
-            "id": self.id,
-            "name": self.name,
-            "description": self.description,
-            "step_type": self.step_type,
-            "config": self.config,
-            "order": self.order
-        }
-
-    @classmethod
-    def from_dict(cls, data: dict) -> "WorkflowStep":
-        return cls(
-            id=data["id"],
-            name=data["name"],
-            description=data.get("description", ""),
-            step_type=data.get("step_type", "analyze"),
-            config=data.get("config", {}),
-            order=data.get("order", 0)
-        )
-
-
-@dataclass
-class Workflow:
-    """A complete workflow definition."""
-    id: str
-    name: str
-    description: str
-    report_type: str
-    steps: List[WorkflowStep] = field(default_factory=list)
-    output_formats: List[str] = field(default_factory=lambda: ["md"])
-
-    def to_dict(self) -> dict:
-        return {
-            "id": self.id,
-            "name": self.name,
-            "description": self.description,
-            "report_type": self.report_type,
-            "steps": [s.to_dict() for s in self.steps],
-            "output_formats": self.output_formats
-        }
-
-    @classmethod
-    def from_dict(cls, data: dict) -> "Workflow":
-        steps = [WorkflowStep.from_dict(s) for s in data.get("steps", [])]
-        return cls(
-            id=data["id"],
-            name=data["name"],
-            description=data.get("description", ""),
-            report_type=data.get("report_type", "analysis"),
-            steps=steps,
-            output_formats=data.get("output_formats", ["md"])
-        )
-
-
-# Predefined workflows
-DEFAULT_WORKFLOWS = {
-    "standard": Workflow(
-        id="standard",
-        name="Standard-Analyse",
-        description="Umfassende Dokumentenanalyse mit strukturiertem Bericht",
-        report_type="analysis",
-        steps=[
-            WorkflowStep("1", "Textextraktion", "Extrahiere Text aus allen Dokumenten", "extract", order=1),
-            WorkflowStep("2", "Einzelanalysen", "Führe Detailrecherchen durch", "analyze", order=2),
-            WorkflowStep("3", "Synthese", "Kombiniere Erkenntnisse", "synthesize", order=3),
-            WorkflowStep("4", "Berichterstellung", "Erstelle strukturierten Bericht", "format", order=4),
-            WorkflowStep("5", "Ausgabe", "Exportiere in Zielformate", "export", order=5)
-        ],
-        output_formats=["md", "pdf"]
-    ),
-    "quick": Workflow(
-        id="quick",
-        name="Schnell-Zusammenfassung",
-        description="Kurze Zusammenfassung ohne Detailanalysen",
-        report_type="summary",
-        steps=[
-            WorkflowStep("1", "Textextraktion", "Extrahiere Text", "extract", order=1),
-            WorkflowStep("2", "Zusammenfassung", "Erstelle Zusammenfassung", "synthesize", order=2),
-            WorkflowStep("3", "Ausgabe", "Exportiere", "export", order=3)
-        ],
-        output_formats=["md"]
-    ),
-    "research": Workflow(
-        id="research",
-        name="Forschungsbericht",
-        description="Ausführliche Analyse mit Quellenverweisen",
-        report_type="research",
-        steps=[
-            WorkflowStep("1", "Textextraktion", "Extrahiere alle Dokumente", "extract", order=1),
-            WorkflowStep("2", "Einzelanalysen", "Analysiere jedes Dokument", "analyze", order=2),
-            WorkflowStep("3", "Querverweise", "Identifiziere Zusammenhänge", "analyze",
-                        config={"mode": "cross_reference"}, order=3),
-            WorkflowStep("4", "Literaturverzeichnis", "Erstelle Quellenverzeichnis", "format",
-                        config={"include_citations": True}, order=4),
-            WorkflowStep("5", "Synthese", "Kombiniere zu Forschungsbericht", "synthesize", order=5),
-            WorkflowStep("6", "Ausgabe", "Exportiere mit Zitaten", "export", order=6)
-        ],
-        output_formats=["md", "pdf", "docx"]
-    ),
-    "comparison": Workflow(
-        id="comparison",
-        name="Dokumentenvergleich",
-        description="Vergleiche mehrere Dokumente systematisch",
-        report_type="comparison",
-        steps=[
-            WorkflowStep("1", "Textextraktion", "Extrahiere alle Dokumente", "extract", order=1),
-            WorkflowStep("2", "Strukturanalyse", "Analysiere Dokumentstruktur", "analyze",
-                        config={"mode": "structure"}, order=2),
-            WorkflowStep("3", "Vergleich", "Erstelle Vergleichsmatrix", "analyze",
-                        config={"mode": "comparison"}, order=3),
-            WorkflowStep("4", "Synthese", "Fasse Unterschiede zusammen", "synthesize", order=4),
-            WorkflowStep("5", "Ausgabe", "Exportiere Vergleichsbericht", "export", order=5)
-        ],
-        output_formats=["md", "pdf"]
-    )
-}
 
 
 class WorkflowStepWidget(QFrame if PYSIDE_AVAILABLE else object):
@@ -226,7 +95,8 @@ class WorkflowStepWidget(QFrame if PYSIDE_AVAILABLE else object):
             "pending": "Ausstehend",
             "running": "Läuft...",
             "completed": "Fertig",
-            "error": "Fehler"
+            "error": "Fehler",
+            "cancelled": "Abgebrochen"
         }
         return status_map.get(self.step.status, self.step.status)
 
@@ -275,18 +145,23 @@ class WorkflowPanel(QWidget if PYSIDE_AVAILABLE else object):
         workflow_changed = Signal(str)  # workflow_id
         step_clicked = Signal(str)  # step_id
         start_requested = Signal()
+        runs_requested = Signal()
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, library: Optional[WorkflowLibrary] = None):
         if not PYSIDE_AVAILABLE:
             raise ImportError("PySide6 is required. Install with: pip install PySide6")
 
         super().__init__(parent)
+        self._library = library
         self._workflows = dict(DEFAULT_WORKFLOWS)
         self._current_workflow: Optional[Workflow] = None
         self._step_widgets: List[WorkflowStepWidget] = []
 
         self._setup_ui()
         self._load_workflow("standard")
+        if library is not None:
+            for workflow in library.load_all()[0]:
+                self.add_workflow(workflow)
 
     def _setup_ui(self):
         """Set up the user interface."""
@@ -371,11 +246,30 @@ class WorkflowPanel(QWidget if PYSIDE_AVAILABLE else object):
         layout.addWidget(question_group)
 
         # Action buttons
+        manage = QHBoxLayout()
+        self.new_workflow_btn = QPushButton("Neu…")
+        self.new_workflow_btn.setToolTip("Legt einen eigenen Workflow an.")
+        self.new_workflow_btn.setAccessibleName("Neuer Workflow")
+        self.new_workflow_btn.clicked.connect(self._on_new_workflow)
+        self.delete_workflow_btn = QPushButton("Löschen")
+        self.delete_workflow_btn.setToolTip(
+            "Löscht den gewählten eigenen Workflow. Frühere Läufe bleiben im Projekt erhalten."
+        )
+        self.delete_workflow_btn.setAccessibleName("Workflow löschen")
+        self.delete_workflow_btn.clicked.connect(self._on_delete_workflow)
+        self.runs_btn = QPushButton("Läufe…")
+        self.runs_btn.setToolTip(
+            "Zeigt frühere Läufe dieses Projekts mit Eingabe, Schritten und Ergebnissen."
+        )
+        self.runs_btn.setAccessibleName("Frühere Läufe")
+        self.runs_btn.clicked.connect(lambda: self.runs_requested.emit())
+
         actions = QHBoxLayout()
 
         self.edit_workflow_btn = QPushButton("Workflow bearbeiten")
         self.edit_workflow_btn.setToolTip(
-            "Öffnet den ausgewählten Workflow zum Anpassen von Schritten und Ausgabeformaten."
+            "Öffnet den ausgewählten Workflow zum Anpassen von Schritten und Ausgabeformaten.\n"
+            "Mitgelieferte Vorlagen bleiben erhalten; bearbeitet wird eine eigene Kopie."
         )
         self.edit_workflow_btn.setAccessibleName("Workflow bearbeiten")
         self.edit_workflow_btn.setAccessibleDescription(
@@ -405,10 +299,15 @@ class WorkflowPanel(QWidget if PYSIDE_AVAILABLE else object):
         """)
         self.start_btn.clicked.connect(lambda: self.start_requested.emit())
 
-        actions.addWidget(self.edit_workflow_btn)
+        manage.addWidget(self.new_workflow_btn)
+        manage.addWidget(self.edit_workflow_btn)
+        manage.addWidget(self.delete_workflow_btn)
+        manage.addStretch()
+        actions.addWidget(self.runs_btn)
         actions.addStretch()
         actions.addWidget(self.start_btn)
 
+        layout.addLayout(manage)
         layout.addLayout(actions)
 
     def _load_workflow(self, workflow_id: str):
@@ -420,6 +319,8 @@ class WorkflowPanel(QWidget if PYSIDE_AVAILABLE else object):
 
         # Clear existing steps
         for widget in self._step_widgets:
+            self.steps_layout.removeWidget(widget)
+            widget.hide()
             widget.deleteLater()
         self._step_widgets.clear()
 
@@ -430,8 +331,9 @@ class WorkflowPanel(QWidget if PYSIDE_AVAILABLE else object):
             self._step_widgets.append(widget)
             self.steps_layout.addWidget(widget)
 
-        # Add stretch at the end
-        self.steps_layout.addStretch()
+        custom = self._current_workflow.is_custom
+        self.delete_workflow_btn.setEnabled(custom and self._library is not None)
+        self.start_btn.setText("Workflow starten" if custom else "Bericht erstellen")
 
     def _on_report_type_changed(self, text: str):
         """Handle report type change."""
@@ -458,15 +360,80 @@ class WorkflowPanel(QWidget if PYSIDE_AVAILABLE else object):
         """Handle step click."""
         self.step_clicked.emit(step_id)
 
+    def _edit(self, workflow: Workflow) -> bool:
+        """Öffnet den Editor und speichert den Workflow; False bei Abbruch."""
+        from .workflow_editor import WorkflowEditorDialog
+
+        dialog = WorkflowEditorDialog(workflow, self)
+        while dialog.exec() == QDialog.DialogCode.Accepted:
+            if self.save_workflow(dialog.workflow):
+                return True
+        return False
+
+    def save_workflow(self, workflow: Workflow) -> bool:
+        """Speichert einen eigenen Workflow und wählt ihn aus."""
+        if self._library is not None:
+            try:
+                self._library.save(workflow)
+            except (OSError, WorkflowError) as exc:
+                QMessageBox.warning(self, "Workflow speichern",
+                                    f"Der Workflow wurde nicht gespeichert: {exc}")
+                return False
+        self.add_workflow(workflow)
+        self.select_workflow(workflow.id)
+        return True
+
+    def _on_new_workflow(self):
+        """Create a workflow of one's own."""
+        self._edit(Workflow.create_custom("Mein Workflow"))
+
     def _on_edit_workflow(self):
         """Open workflow editor dialog."""
-        if not self._current_workflow:
+        workflow = self._current_workflow
+        if not workflow:
             return
+        if workflow.is_custom:
+            workflow = Workflow.from_dict(workflow.definition())
+        else:
+            workflow = workflow.copy_as_custom()
+        self._edit(workflow)
 
-        dialog = WorkflowEditorDialog(self._current_workflow, self)
-        if dialog.exec() == QDialog.DialogCode.Accepted:
-            # Update workflow
-            self._load_workflow(self._current_workflow.id)
+    def _on_delete_workflow(self):
+        """Delete the selected workflow after confirmation."""
+        workflow = self._current_workflow
+        if not workflow or not workflow.is_custom:
+            return
+        answer = QMessageBox.question(
+            self, "Workflow löschen",
+            f"„{workflow.name}“ löschen? Frühere Läufe bleiben im Projekt erhalten."
+        )
+        if answer == QMessageBox.StandardButton.Yes:
+            self.remove_workflow(workflow.id)
+
+    def remove_workflow(self, workflow_id: str):
+        """Entfernt einen eigenen Workflow aus Bibliothek und Auswahl."""
+        if self._library is not None:
+            try:
+                self._library.delete(workflow_id)
+            except (OSError, WorkflowError) as exc:
+                QMessageBox.warning(self, "Workflow löschen",
+                                    f"Der Workflow wurde nicht gelöscht: {exc}")
+                return
+        self._workflows.pop(workflow_id, None)
+        index = self.workflow_combo.findData(workflow_id)
+        if index >= 0:
+            self.workflow_combo.removeItem(index)
+
+    def select_workflow(self, workflow_id: str) -> bool:
+        """Wählt einen Workflow aus; False, wenn es ihn nicht gibt."""
+        index = self.workflow_combo.findData(workflow_id)
+        if index < 0:
+            return False
+        if index == self.workflow_combo.currentIndex():
+            self._load_workflow(workflow_id)
+        else:
+            self.workflow_combo.setCurrentIndex(index)
+        return True
 
     def get_main_question(self) -> str:
         """Get the main question text."""
@@ -475,6 +442,12 @@ class WorkflowPanel(QWidget if PYSIDE_AVAILABLE else object):
     def set_main_question(self, question: str):
         """Set the main question text."""
         self.question_edit.setPlainText(question)
+
+    def load_question(self, question: str):
+        """Ersetzt die Fragestellung so, dass Strg+Z die bisherige zurückholt."""
+        cursor = self.question_edit.textCursor()
+        cursor.select(QTextCursor.SelectionType.Document)
+        cursor.insertText(question)
 
     def get_current_workflow(self) -> Optional[Workflow]:
         """Get the currently selected workflow."""
@@ -493,93 +466,10 @@ class WorkflowPanel(QWidget if PYSIDE_AVAILABLE else object):
             widget.update_status("pending")
 
     def add_workflow(self, workflow: Workflow):
-        """Add a custom workflow."""
+        """Add a custom workflow or replace the version already listed."""
         self._workflows[workflow.id] = workflow
-        self.workflow_combo.addItem(workflow.name, workflow.id)
-
-    def save_workflows(self, filepath: Path):
-        """Save workflows to file."""
-        data = {wf_id: wf.to_dict() for wf_id, wf in self._workflows.items()}
-        filepath.write_text(json.dumps(data, indent=2), encoding="utf-8")
-
-    def load_workflows(self, filepath: Path):
-        """Load workflows from file."""
-        if not filepath.exists():
-            return
-
-        try:
-            data = json.loads(filepath.read_text(encoding="utf-8"))
-            for wf_id, wf_data in data.items():
-                self._workflows[wf_id] = Workflow.from_dict(wf_data)
-
-            # Update combo box
-            self.workflow_combo.clear()
-            for wf in self._workflows.values():
-                self.workflow_combo.addItem(wf.name, wf.id)
-
-        except Exception:
-            pass
-
-
-class WorkflowEditorDialog(QDialog if PYSIDE_AVAILABLE else object):
-    """Dialog for editing workflow steps."""
-
-    def __init__(self, workflow: Workflow, parent=None):
-        if not PYSIDE_AVAILABLE:
-            return
-        super().__init__(parent)
-        self.workflow = workflow
-        self._setup_ui()
-
-    def _setup_ui(self):
-        self.setWindowTitle(f"Workflow bearbeiten: {self.workflow.name}")
-        self.setMinimumSize(500, 400)
-
-        layout = QVBoxLayout(self)
-
-        # Step list
-        self.step_list = QListWidget()
-        for step in self.workflow.steps:
-            item = QListWidgetItem(f"{step.order}. {step.name}")
-            item.setData(Qt.ItemDataRole.UserRole, step.id)
-            self.step_list.addItem(item)
-
-        layout.addWidget(self.step_list)
-
-        # Step editing
-        form = QFormLayout()
-
-        self.name_edit = QLineEdit()
-        self.desc_edit = QLineEdit()
-        self.order_spin = QSpinBox()
-        self.order_spin.setRange(1, 20)
-
-        form.addRow("Name:", self.name_edit)
-        form.addRow("Beschreibung:", self.desc_edit)
-        form.addRow("Reihenfolge:", self.order_spin)
-
-        layout.addLayout(form)
-
-        # Connect selection
-        self.step_list.currentItemChanged.connect(self._on_step_selected)
-
-        # Buttons
-        buttons = QDialogButtonBox(
-            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
-        )
-        buttons.accepted.connect(self.accept)
-        buttons.rejected.connect(self.reject)
-
-        layout.addWidget(buttons)
-
-    def _on_step_selected(self, current, previous):
-        if not current:
-            return
-
-        step_id = current.data(Qt.ItemDataRole.UserRole)
-        step = next((s for s in self.workflow.steps if s.id == step_id), None)
-
-        if step:
-            self.name_edit.setText(step.name)
-            self.desc_edit.setText(step.description)
-            self.order_spin.setValue(step.order)
+        index = self.workflow_combo.findData(workflow.id)
+        if index < 0:
+            self.workflow_combo.addItem(workflow.name, workflow.id)
+        else:
+            self.workflow_combo.setItemText(index, workflow.name)

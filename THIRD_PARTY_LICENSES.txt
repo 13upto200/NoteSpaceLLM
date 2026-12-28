@@ -111,6 +111,12 @@ package metadata and license texts for the software actually used or distributed
     URL: https://github.com/py-pdf/pypdf
     Usage: Pure-Python PDF text extraction fallback.
 
+1.16 matplotlib
+    License: Matplotlib License (PSF-based, BSD-compatible)
+    SPDX: LicenseRef-Matplotlib
+    URL: https://github.com/matplotlib/matplotlib
+    Usage: Charts and function graphs. Bundles fonts under their own licenses.
+
 --------------------------------------------------------------------------------
 2. Selected Optional Integrations & Backends
 --------------------------------------------------------------------------------

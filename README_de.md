@@ -91,6 +91,9 @@ graph TD
 - **Unteranfragen (Sub-queries)**: Rechtsklick auf Dokumente für gezielte Einzeldokument-Recherche
 - **Deep Research**: Rechtsklick auf ein Dokument und Thema eingeben; fünf gegliederte Teilfragen werden vorgemerkt und mit der Analyse beantwortet
 - **Workflow-Visualisierung**: Grafische Übersicht der Berichtspipeline
+- **Eigene Workflows**: Workflows mit Text-, Diagramm-, Bild- und Exportschritten anlegen, bearbeiten, speichern und mit neuer Eingabe wiederholen; jeder Lauf bleibt mit Eingabe, Schritten, Ergebnissen und Dateien im Projekt
+- **Diagramme und Funktionsgraphen**: Aus Tabellen (eingefügt, CSV, TSV, XLSX) und Formeln entstehen ein PNG und eine Excel-Datei mit den Werten und einem bearbeitbaren Diagramm; die Zahlen kommen nie vom Sprachmodell
+- **Bilder**: Das Sprachmodell formuliert den Prompt, eine selbst eingerichtete Bild-Engine erzeugt das Bild (*Grafik → Bild-Engine einrichten…*). NoteSpaceLLM bringt keine Engine und kein Bildmodell mit; geeignet ist ein Server mit der Schnittstelle `/v1/images/generations`, zum Beispiel `sd-server` aus [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp). Bildmodelle haben eigene Lizenzen.
 - **Chat-Schnittstelle**: Interaktiver Chat über alle geladenen Dokumente mit beliebigen LLMs
 - **Claude Code Integration**: Strukturierte Antwort-Prompts oder Übergabe an eine interaktive Claude-Code-Session
 - **Multi-Format Export**: Ausgabe nach MD, PDF, DOCX, HTML, TXT

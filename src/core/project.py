@@ -394,25 +394,31 @@ class ProjectManager:
             self._current_project = project
         return project
 
+    def current_directory(self) -> Optional[Path]:
+        """Directory of the current project, or None if it does not exist (any more)."""
+        if not self._current_project:
+            return None
+        for item in self.projects_dir.iterdir():
+            project_file = item / "project.json"
+            if item.is_dir() and project_file.exists():
+                try:
+                    data = json.loads(project_file.read_text(encoding="utf-8"))
+                    if data["id"] == self._current_project.id:
+                        return item
+                except Exception:
+                    pass
+        return None
+
     def save_current(self) -> bool:
         """Save the current project."""
-        if not self._current_project:
+        directory = self.current_directory()
+        if directory is None:
             return False
-
-        # Find project directory
-        for item in self.projects_dir.iterdir():
-            if item.is_dir():
-                project_file = item / "project.json"
-                if project_file.exists():
-                    try:
-                        data = json.loads(project_file.read_text(encoding="utf-8"))
-                        if data["id"] == self._current_project.id:
-                            self._current_project.save(item)
-                            return True
-                    except Exception:
-                        pass
-
-        return False
+        try:
+            self._current_project.save(directory)
+        except Exception:
+            return False
+        return True
 
     def close_project(self) -> None:
         """Close the current project (saves automatically)."""

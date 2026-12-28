@@ -8,6 +8,8 @@ Nicht für Git vorgesehen sind insbesondere `data/`, `profiles/`, `workflows/`, 
 
 Wenn externe oder entfernte LLM-Provider aktiviert werden, können Prompts und ausgewählte Dokumentauszüge an diese Dienste oder Server übertragen werden. Dazu zählen insbesondere OpenAI, Anthropic, Claude Code und Remote-Ollama-Server. Die Verantwortung für die Auswahl geeigneter Provider und den Umgang mit vertraulichen Dokumenten liegt beim Nutzer.
 
+Für Bilder wird der Bild-Prompt an die Bild-Engine gesendet, deren Adresse der Nutzer einträgt; sie kann auf einem anderen Rechner laufen. Ohne Eintrag wird nichts gesendet. Läufe eigener Workflows speichert die App mit Eingabe, Ergebnissen und Dateien im Projektordner unter `workflow_runs/`, eigene Workflows unter `NoteSpaceLLM/workflows` im Benutzerordner.
+
 Bei einem entfernten Ollama-Endpunkt werden außerdem Dokumenttexte zur Erstellung von Embeddings sowie Prompts und Kontext für die Antwortgenerierung an die konfigurierte URL gesendet. Ein gespeicherter Ollama-Schlüssel wird als Bearer-Header an diesen Endpunkt übermittelt. HTTP verschlüsselt weder Inhalt noch Zugangsdaten; HTTPS hängt vom Endpunkt und dessen Zertifikat ab. NoteSpaceLLM prüft nicht, welchem Betreiber ein entfernter Endpunkt gehört.
 
 Die Anwendung deaktiviert die anonymisierte ChromaDB-Telemetrie für ihren lokalen Client und implementiert keine eigene Telemetrie.
@@ -23,6 +25,8 @@ NoteSpaceLLM is designed as a local desktop application. Project files, document
 Paths such as `data/`, `profiles/`, `workflows/`, `output/`, `chroma_db/`, local builds, and personal configuration files are not intended for Git and are excluded via `.gitignore`.
 
 When external or remote LLM providers are enabled, prompts and selected document excerpts may be sent to those services or servers. This includes OpenAI, Anthropic, Claude Code, and remote Ollama servers. Users are responsible for choosing suitable providers and handling confidential documents appropriately.
+
+For images, the image prompt is sent to the image engine whose address the user enters; it may run on another computer. Nothing is sent without an entry. Runs of user-defined workflows are stored with their input, results and files in the project folder under `workflow_runs/`; the workflows themselves are stored under `NoteSpaceLLM/workflows` in the user folder.
 
 With a remote Ollama endpoint, document text used to create embeddings and prompts/context sent for answer generation are also sent to the configured URL. A saved Ollama key is sent to that endpoint in a Bearer header. Plain HTTP encrypts neither content nor credentials; HTTPS protection depends on the endpoint and its certificate. NoteSpaceLLM does not verify who operates a remote endpoint.
 

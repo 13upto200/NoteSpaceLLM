@@ -275,7 +275,8 @@ def test_html_document_title_is_escaped(tmp_path):
 def test_gui_html_export_uses_hardened_exporter():
     from src.gui.main_window import MainWindow
 
-    fake_self = SimpleNamespace(_current_project=SimpleNamespace(name="A & <B>"))
+    fake_self = SimpleNamespace(
+        _current_project=SimpleNamespace(name="A & <B>"), _report_asset_dir=None)
     html = MainWindow._md_to_html(fake_self, "**fett** <script>alert(1)</script>")
     assert "<strong>fett</strong>" in html
     assert "<script>alert(1)</script>" not in html
@@ -802,7 +803,8 @@ def test_gui_pdf_export_reports_missing_pandoc_and_cleans_temp(tmp_path):
         raise FileNotFoundError("pandoc")
 
     with patch.object(subprocess, "run", fake_run), pytest.raises(RuntimeError, match="pandoc"):
-        MainWindow._export_pdf(SimpleNamespace(), "# Text", tmp_path / "out.pdf")
+        MainWindow._export_pdf(
+            SimpleNamespace(_report_asset_dir=None), "# Text", tmp_path / "out.pdf")
 
     assert seen["timeout"]
     assert not seen["md"].exists()
