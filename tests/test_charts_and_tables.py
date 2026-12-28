@@ -286,3 +286,15 @@ def test_an_incomplete_first_column_stays_the_label(tmp_path):
     table = find_table("Jahr;Umsatz;Kommentar\n2020;10;gut\nPrognose;14;offen")
     result = create_chart(ChartSpec(), tmp_path, "d", table)
     assert "nach Jahr" in result.description
+
+
+@pytest.mark.parametrize("delimiter", ",;")
+def test_years_with_a_forecast_are_labels(delimiter):
+    table = find_table("Jahr,Umsatz\n2020,10\n2021,12\nPrognose,14".replace(",", delimiter))
+    assert [table.kind(i) for i in (0, 1)] == ["text", "number"]
+    assert table.column(0) == ["2020", "2021", "Prognose"]
+
+
+def test_a_broken_number_is_still_reported():
+    with pytest.raises(TableError, match="keine lesbare Zahl"):
+        find_table("Jahr;Umsatz\n2020;10\n2021;12\n2022;n. v.")

@@ -36,9 +36,11 @@ forall exists nexists neg lnot land lor wedge vee cap cup bigcap bigcup bigwedge
 bigotimes setminus in notin ni subset supset subseteq supseteq subsetneq supsetneq
 cdot cdots ldots dots vdots ddots dotsb dotsc times div pm mp ast star circ bullet oplus ominus
 otimes odot dagger ddagger le leq ge geq ne neq ll gg equiv sim simeq approx cong propto
-leqslant geqslant prec succ preceq succeq perp parallel mid nmid models vdash
+leqslant geqslant lesssim gtrsim doteq intercal prec succ preceq succeq perp parallel mid nmid
+models vdash
 to gets mapsto rightarrow leftarrow leftrightarrow Rightarrow Leftarrow Leftrightarrow
-longrightarrow longleftarrow longmapsto Longrightarrow Longleftrightarrow implies impliedby iff
+xrightarrow xleftarrow longrightarrow longleftarrow longmapsto Longrightarrow Longleftrightarrow
+implies impliedby iff
 uparrow downarrow updownarrow hookrightarrow hookleftarrow nearrow searrow rightharpoonup
 left right middle big Big bigg Bigg bigl bigr Bigl Bigr biggl biggr Biggl Biggr langle rangle
 lfloor rfloor lceil rceil lbrace rbrace lbrack rbrack lvert rvert lVert rVert vert Vert
@@ -57,22 +59,29 @@ local environments = {aligned = true, alignedat = true, gathered = true, split =
 
 local function harmless(formula)
   if formula:find("^^", 1, true) then return false end
-  local rest = formula:gsub("\\\\", " ")
+  local rest = formula:gsub("\\\\", " "):gsub("\\%%", " ")
+  if rest:find("%", 1, true) then return false end  -- Kommentarzeichen verdeckt den Rest der Zeile
   for name in rest:gmatch("\\(%a+)") do
     if not commands[name] then return false end
   end
   for word, name in rest:gmatch("\\(%a+)%s*{%s*([^{}]-)%s*}") do
     if (word == "begin" or word == "end") and not environments[name] then return false end
   end
-  local _, opened = rest:gsub("\\begin%f[%A]", "")
-  local _, named = rest:gsub("\\begin%s*{%s*%a+%s*}", "")
-  return opened == named
+  for _, word in ipairs({"begin", "end"}) do
+    local _, used = rest:gsub("\\" .. word .. "%f[%A]", "")
+    local _, named = rest:gsub("\\" .. word .. "%s*{%s*%a+%s*}", "")
+    if used ~= named then return false end
+  end
+  return true
 end
 
+-- Attribute wie latex-placement gelangen ungeprüft in die LaTeX-Datei.
 local function plain(element)
-  element.attributes = {}
+  if element.attributes then element.attributes = {} end
   return element
 end
+
+local schemes = {http = true, https = true, mailto = true}
 
 return {{
   Image = function(image)
@@ -86,7 +95,13 @@ return {{
   end,
   RawInline = function() return {} end,
   RawBlock = function() return {} end,
-  Div = plain, Span = plain, Header = plain, Code = plain, CodeBlock = plain, Link = plain,
+  Link = function(link)
+    local scheme = link.target:match("^%s*(%a[%w+.-]*):")
+    if scheme and not schemes[scheme:lower()] then return link.content end
+    return plain(link)
+  end,
+  Div = plain, Span = plain, Header = plain, Code = plain, CodeBlock = plain,
+  Figure = plain, Table = plain,
 }}
 """
 

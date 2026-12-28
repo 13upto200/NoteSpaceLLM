@@ -411,18 +411,40 @@ def test_pandoc_never_gets_other_images(pandoc, tmp_path, image):
     r"\input{C:/Windows/win.ini}", r"\includegraphics{../geheim.png}",
     r"\csname input\endcsname x", "^^5cinput{x}", r"\\\input{x}",
     r"\begin{filecontents}x\end{filecontents}", r"\begin {input}x", r"\def\a{x}",
-    r"\text{\input{x}}",
+    r"\text{\input{x}}", "\\end%\n{document}x", r"\end{{document}}x",
 ])
 def test_formulas_cannot_read_files(pandoc, formula):
     body = pandoc(f"${formula}$\n\n$${formula}$$\n\n\\newcommand{{\\q}}{{{formula}}}\n\n$\\q$")
     for command in (r"\(", r"\[", r"\input", r"\includegraphics", r"\csname", r"\def\a",
                     r"\begin{filecontents}", r"\begin {input}", r"\newcommand"):
         assert command not in body
+    assert body.count(r"\end") == 1
+
+
+PAYLOAD = "h]\\input{C:/Windows/win.ini}["
+
+
+@pytest.mark.parametrize("content", [
+    "![a](bild.png){latex-placement='X'}", "![a](fehlt.png){latex-placement='X'}",
+    "![a](bild.png){width='X' height='X' fig-pos='X'}", "# T {latex-placement='X' toc='X'}",
+    "::: {latex-placement='X' lang='X'}\nText\n:::", "[a]{latex-placement='X' lang='X'}",
+    "```{.python startFrom='X' caption='X'}\nx\n```", "`x`{.python caption='X'}",
+    "| a | b |\n|---|---|\n| 1 | 2 |\n\n: T {latex-placement='X' tbl-colwidths='X'}",
+    "[a](https://example.org){target='X'}",
+])
+def test_attributes_do_not_reach_latex(pandoc, content):
+    assert r"\input" not in pandoc(content.replace("X", PAYLOAD))
+
+
+def test_links_only_lead_to_the_web(pandoc):
+    text = pandoc("[a](run:C:/x.exe) [b](FILE:///C:/x) [c](https://example.org) [d](mailto:x@example.org)")
+    assert "run:" not in text and "FILE:" not in text
+    assert text.count(r"\href{") == 2 and "a b" in text
 
 
 @pytest.mark.parametrize("formula", [
     r"x^2 + \frac{1}{2}", r"\begin{pmatrix} 1 & 2 \\ 3 & 4 \end{pmatrix}",
-    r"\{a, b\} \le \alpha", r"\text{für } x > 0", r"\sum_{i=1}^{n} \sqrt{x_i}",
+    r"\{a, b\} \le \alpha", r"50\% \\ \%", r"A \xrightarrow{k} B \lesssim C", r"\text{für } x > 0", r"\sum_{i=1}^{n} \sqrt{x_i}",
 ])
 def test_ordinary_formulas_stay_formulas(pandoc, formula):
     assert rf"\({formula}\)" in pandoc(f"${formula}$")

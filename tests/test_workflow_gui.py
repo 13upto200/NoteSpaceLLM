@@ -126,8 +126,9 @@ def test_main_window_runs_saves_and_repeats_a_custom_workflow(app, tmp_path):
 
     with patch.object(MainWindow, "_init_rag_engine", lambda self: None):
         window = MainWindow()
-    app.processEvents()  # legt das Startprojekt an
     window._activate_project(window._project_manager.create_project("Test"))
+    window._create_default_project()  # der verspätete Start darf das Projekt nicht verdrängen
+    assert window._current_project.name == "Test"
     window._llm_client = FakeLLM()
     workflow = _custom()
     assert window.workflow_panel.save_workflow(workflow)

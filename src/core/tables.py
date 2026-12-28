@@ -181,7 +181,11 @@ def _build(columns: Sequence[str], raw: List[List[str]], source: str, delimiter:
             for (i, _), value in zip(present, numbers):
                 typed[i][col] = value
             continue
-        if good * 2 > len(present):
+        # 2020, 2021, Prognose: Jahre in der ersten Spalte sind Beschriftungen.
+        years = col == 0 and all(
+            n is None or re.fullmatch(r"(19|20)\d\d", c.strip()) for (_, c), n in zip(present, numbers)
+        )
+        if good * 2 > len(present) and not years:
             line, bad = next(
                 (i, c) for (i, c), n in zip(present, numbers) if n is None
             )

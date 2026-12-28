@@ -733,7 +733,9 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
         self.output_panel.prompt_export_requested.connect(self._export_prompt)
 
     def _create_default_project(self):
-        """Create a default project on startup."""
+        """Create a default project on startup, unless one is already open."""
+        if self._current_project:
+            return
         project = self._project_manager.create_project(
             "Neues Projekt",
             "Was soll analysiert werden?",

@@ -21,7 +21,7 @@ Merges the desktop branch `bugsweep/2026-06-23-notespacellm-desktop` into the cu
 
 ### Changed
 - `matplotlib` is a new dependency.
-- Both PDF exports with pandoc use only images of the current run and no raw LaTeX, so a report can no longer load web addresses or read files of this computer. Formulas with commands outside a fixed list appear as text.
+- Both PDF exports with pandoc use only images of the current run and no raw LaTeX, so a report can no longer load web addresses or read files of this computer. Formulas with commands outside a fixed list appear as text. Attributes from the text do not reach LaTeX, and links lead only to web and mail addresses.
 - **PDF dependencies**: `pypdfium2` and `pypdf` replace PyMuPDF in the default installation. PyMuPDF is optional (`requirements-optional.txt` or the `pymupdf` extra) and is preferred by `auto` when installed.
 - `build_exe.bat` builds the whole app as one EXE instead of a launcher that needed a local Python, and checks the result before it reports success.
 - `main.py --check` loads every component once, stores an entry in an in-memory ChromaDB and returns exit code 1 if something is missing.
@@ -29,6 +29,7 @@ Merges the desktop branch `bugsweep/2026-06-23-notespacellm-desktop` into the cu
 
 ### Fixed
 - Editing a workflow now keeps the changes; before, the dialog discarded them. The chosen workflow is stored with the project.
+- The empty start project no longer replaces a project that is opened right after the start.
 - Project, document list and sub-query files are written atomically, so a crash while saving no longer leaves an empty file.
 - Stopping a running RAG query no longer fails, and its late answer is discarded; clearing the chat during an answer no longer touches deleted widgets.
 - Ollama addresses whose login part contains an unencoded `/`, `?` or `#` are rejected before any request is sent (chat, model list and RAG); otherwise part of the login would be used as the host name.
