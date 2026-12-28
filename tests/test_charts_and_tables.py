@@ -293,6 +293,7 @@ def test_years_with_a_forecast_are_labels(delimiter):
     table = find_table("Jahr,Umsatz\n2020,10\n2021,12\nPrognose,14".replace(",", delimiter))
     assert [table.kind(i) for i in (0, 1)] == ["text", "number"]
     assert table.column(0) == ["2020", "2021", "Prognose"]
+    assert any("„Jahr“ ist als Beschriftung gelesen" in note for note in table.notes)
 
 
 def test_a_broken_number_is_still_reported():

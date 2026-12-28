@@ -67,12 +67,14 @@ local function harmless(formula)
   for word, name in rest:gmatch("\\(%a+)%s*{%s*([^{}]-)%s*}") do
     if (word == "begin" or word == "end") and not environments[name] then return false end
   end
+  local count = {}
   for _, word in ipairs({"begin", "end"}) do
     local _, used = rest:gsub("\\" .. word .. "%f[%A]", "")
     local _, named = rest:gsub("\\" .. word .. "%s*{%s*%a+%s*}", "")
     if used ~= named then return false end
+    count[word] = used
   end
-  return true
+  return count["begin"] == count["end"]
 end
 
 -- Attribute wie latex-placement gelangen ungeprüft in die LaTeX-Datei.
@@ -97,7 +99,10 @@ return {{
   RawBlock = function() return {} end,
   Link = function(link)
     local scheme = link.target:match("^%s*(%a[%w+.-]*):")
-    if scheme and not schemes[scheme:lower()] then return link.content end
+    -- //server/datei wäre ein Zugriff auf eine Netzwerkfreigabe.
+    if scheme and not schemes[scheme:lower()] or link.target:match("^%s*[/\\][/\\]") then
+      return link.content
+    end
     return plain(link)
   end,
   Div = plain, Span = plain, Header = plain, Code = plain, CodeBlock = plain,

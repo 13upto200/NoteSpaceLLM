@@ -412,6 +412,7 @@ def test_pandoc_never_gets_other_images(pandoc, tmp_path, image):
     r"\csname input\endcsname x", "^^5cinput{x}", r"\\\input{x}",
     r"\begin{filecontents}x\end{filecontents}", r"\begin {input}x", r"\def\a{x}",
     r"\text{\input{x}}", "\\end%\n{document}x", r"\end{{document}}x",
+    r"\end{cases}\input{x}",
 ])
 def test_formulas_cannot_read_files(pandoc, formula):
     body = pandoc(f"${formula}$\n\n$${formula}$$\n\n\\newcommand{{\\q}}{{{formula}}}\n\n$\\q$")
@@ -440,6 +441,8 @@ def test_links_only_lead_to_the_web(pandoc):
     text = pandoc("[a](run:C:/x.exe) [b](FILE:///C:/x) [c](https://example.org) [d](mailto:x@example.org)")
     assert "run:" not in text and "FILE:" not in text
     assert text.count(r"\href{") == 2 and "a b" in text
+    text = pandoc(r"[a](//srv/x.exe) [b](<\\\\srv\\x.exe>) [c](/\\srv/x)" + "\n\n$$\\end{cases}$$")
+    assert r"\href{" not in text and r"\[" not in text
 
 
 @pytest.mark.parametrize("formula", [

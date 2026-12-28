@@ -192,6 +192,8 @@ def _build(columns: Sequence[str], raw: List[List[str]], source: str, delimiter:
             raise TableError(
                 f"Spalte „{name}“, Datenzeile {line + 1}: „{bad[:40]}“ ist keine lesbare Zahl."
             )
+        if good and years:
+            notes.append(f"Die Spalte „{name}“ ist als Beschriftung gelesen, nicht als Zahlen.")
         for i, value in present:
             typed[i][col] = value
     return Table(names, typed, source, notes, units)
