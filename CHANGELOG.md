@@ -12,7 +12,7 @@ Merges the desktop branch `bugsweep/2026-06-23-notespacellm-desktop` into the cu
 - Charts and function graphs from pasted tables, CSV, TSV and XLSX files or formulas, as PNG and as an Excel file with the values and an editable chart. The LLM may suggest columns and titles, never numbers. Text such as "Januar 12,5", where the comma may separate columns or belong to a number, and tables without a header row are refused with a hint instead of being guessed.
 - Images: the LLM writes the prompt, a self-configured engine with `/v1/images/generations` (for example `sd-server` from stable-diffusion.cpp) renders it. A missing or unreachable engine is reported by name.
 - HTML, DOCX, PDF and Markdown export include images of the current run; images from paths outside the run or from the web are not loaded.
-- Analysis steps of your own workflows include finished detail analyses of the project.
+- Finished detail analyses of the project go to every analysis step of a workflow, or to its first text step if there is no analysis step.
 - Deep Research: right-click a document, enter a topic, and five structured sub-queries are queued; "Analysieren" answers them with the configured LLM. `ResearchService` can also run plan, answers and summary in one go and reports failed steps instead of inventing findings. New report template "Deep Research Bericht".
 - Switchable PDF backend (`pdf_backend` in `config.json`: `auto`, `pymupdf`, `pypdfium2`, `pypdf`).
 - Web/PWA Companion: share review notes as a Markdown file where the browser supports it.
@@ -21,7 +21,7 @@ Merges the desktop branch `bugsweep/2026-06-23-notespacellm-desktop` into the cu
 
 ### Changed
 - `matplotlib` is a new dependency.
-- PDF export with pandoc treats raw LaTeX in a report as text, so it can no longer read files of this computer.
+- Both PDF exports with pandoc use only images of the current run and no raw LaTeX, so a report can no longer load web addresses or read files of this computer. Formulas with commands outside a fixed list appear as text.
 - **PDF dependencies**: `pypdfium2` and `pypdf` replace PyMuPDF in the default installation. PyMuPDF is optional (`requirements-optional.txt` or the `pymupdf` extra) and is preferred by `auto` when installed.
 - `build_exe.bat` builds the whole app as one EXE instead of a launcher that needed a local Python, and checks the result before it reports success.
 - `main.py --check` loads every component once, stores an entry in an in-memory ChromaDB and returns exit code 1 if something is missing.

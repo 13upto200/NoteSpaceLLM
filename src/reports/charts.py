@@ -111,14 +111,22 @@ _TOKEN = re.compile(
 _FUNCTION_PREFIX = re.compile(r"^\s*(?:y|[a-zA-Z]\w{0,9}\s*\(\s*x\s*\))\s*=\s*")
 
 
+NOT_DRAWN = "Nicht gezeichnet, weil dort auch Text statt Zahlen steht: "
+
+
+class AmbiguousNumberError(ChartError):
+    """Eine Zahl in einer Formel lässt sich auf zwei Arten lesen."""
+
+
 def _tokens(expression: str) -> List[Tuple[str, str]]:
     text = expression.replace("−", "-").replace("·", "*").replace("×", "*").replace("÷", "/")
     text = text.replace("²", "^2").replace("³", "^3").replace("π", " pi ").replace("^", "**")
     for number in re.findall(r"\d[\d.,]*", text):
         marks = re.findall(r"[.,]", number)
         if len(marks) > 1 or re.fullmatch(r"[1-9]\d{0,2}[.,]000", number):
-            raise ChartError(f"Die Zahl „{number}“ ist mehrdeutig. "
-                             "Bitte ohne Tausendertrennung schreiben, zum Beispiel 1000,5.")
+            raise AmbiguousNumberError(
+                f"Die Zahl „{number}“ ist mehrdeutig. "
+                "Bitte ohne Tausendertrennung schreiben, zum Beispiel 1000,5.")
     text = re.sub(r"(?<=\d),(?=\d)", ".", text)
     tokens: List[Tuple[str, str]] = []
     pos = 0
@@ -209,7 +217,11 @@ def compile_function(expression: str) -> Callable[[float], float]:
 
 
 def looks_like_function(text: str) -> bool:
-    """True, wenn der ganze Text eine oder mehrere Formeln in x ist."""
+    """True, wenn der ganze Text eine oder mehrere Formeln in x ist.
+
+    Eine Formel mit mehrdeutiger Zahl löst ``AmbiguousNumberError`` aus, damit niemand sie
+    stillschweigend anders liest.
+    """
     parts = [p for p in re.split(r"[;\n]", text) if p.strip()]
     if not parts or len(parts) > MAX_SERIES:
         return False
@@ -219,6 +231,10 @@ def looks_like_function(text: str) -> bool:
             compile_function(part)
             if ("name", "x") not in _tokens(function_part) and function_part == part:
                 return False
+        except AmbiguousNumberError:
+            if looks_like_function(re.sub(r"\d[\d.,]*", "1", text)):
+                raise
+            return False
         except ChartError:
             return False
     return True
@@ -306,7 +322,9 @@ def _table_plot(table: Table, spec: ChartSpec, notes: List[str]) -> _Plot:
         x_col = table.find(spec.x)
     else:
         free = [i for i, k in enumerate(kinds) if k in ("text", "date") and i not in wanted]
-        free.sort(key=table.is_partly_numeric)  # Beschriftungen vor unvollständigen Zahlenspalten
+        # Beschriftungen vor Zahlenspalten mit Textresten. Vorn steht meist die Beschriftung,
+        # auch wenn sie Zahlen enthält: 2020, 2021, Prognose.
+        free.sort(key=lambda i: table.numeric_share(i) > (0 if i else 0.99))
         left = [i for i in numeric if i not in wanted]
         if free:
             x_col = free[0]
@@ -324,11 +342,9 @@ def _table_plot(table: Table, spec: ChartSpec, notes: List[str]) -> _Plot:
             raise ChartError(f"Die Spalte „{table.columns[i]}“ enthält nicht nur Zahlen.")
 
     if not wanted:
-        partly = [table.columns[i] for i in range(len(kinds))
-                  if i != x_col and table.is_partly_numeric(i)]
+        partly = [name for name in table.partly_numeric() if name != table.columns[x_col]]
         if partly:
-            notes.append("Nicht gezeichnet, weil dort auch Text statt Zahlen steht: "
-                         + ", ".join(partly))
+            notes.append(NOT_DRAWN + ", ".join(partly))
 
     x_kind = kinds[x_col]
     kind = spec.kind if spec.kind in ("bar", "line", "scatter") else ""

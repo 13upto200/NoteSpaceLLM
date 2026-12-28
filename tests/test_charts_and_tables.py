@@ -40,11 +40,34 @@ def test_decimal_sign_can_be_forced():
     "Monat, Umsatz\nJanuar 12,5\nFebruar 13,7",
     "Nord: 1.234,50\nSüd: 2.000,00\nWest: 3.100,00",
     "Nord 12,5 %\nSüd 13,7 %\nWest 14,1 %",
-    "Zeige den Umsatz für 2020, 2021\nund markiere die Jahre 2021, 2022",
+    "Monat,Umsatz\nJanuar 12,5\nFebruar 13,7",
+    "Monat,Umsatz\nJanuar 12,5",
 ])
 def test_decimal_commas_in_free_text_are_not_split(text):
     with pytest.raises(AmbiguousTextError, match="Semikolon"):
         find_table(text)
+
+
+@pytest.mark.parametrize("text", [
+    "Zeige den Umsatz für 2020, 2021\nund markiere die Jahre 2021, 2022",
+    "Zeichne die Parabel zwischen den Nullstellen 1, 2\nund zeige den Bereich bis 5, 6",
+    "Der Umsatz lag im Januar bei 12,5\nund im Februar dann schon bei 13,7",
+])
+def test_sentences_with_commas_are_no_table(text):
+    assert find_table(text) is None
+
+
+@pytest.mark.parametrize("rows, first", [
+    ("Q1,100\nQ2,120", "Q1"), ("KW 1,5\nKW 2,7", "KW 1"),
+    ("Jan 2024,100\nFeb 2024,120", "Jan 2024"), ("01/2024,5\n02/2024,7", "01/2024"),
+    ("iPhone 15,200\niPhone 16,300", "iPhone 15"),
+    ('"iPhone 15",200\n"Galaxy 24",300', "iPhone 15"), ("Q1, 100\nQ2, 120", "Q1"),
+])
+def test_labels_that_end_with_a_number(rows, first):
+    header = "Name, Wert" if ", " in rows else "Name,Wert"
+    table = find_table(f"{header}\n{rows}")
+    assert table.column(0)[0] == first and table.kind(1) == "number"
+    assert any("Spaltentrenner" in note for note in table.notes)
 
 
 def test_comma_separated_numbers_are_read_and_mentioned():
@@ -59,9 +82,22 @@ def test_a_missing_header_does_not_swallow_the_first_row(text):
         find_table(text)
 
 
-@pytest.mark.parametrize("header", ["Region;2020;2021", "Messung;1;2", "Region;Q1 2020;Q2 2020"])
-def test_years_and_counters_are_allowed_as_headers(header):
+@pytest.mark.parametrize("header", [
+    "Region;2020;2021", "Messung;1;2", "Region;Q1 2020;Q2 2020", "Produkt;01.01.2024;01.02.2024",
+    "Produkt;31.12.2023;31.12.2024", "Produkt;01.2024;02.2024", "Produkt;2024-01;2024-02",
+])
+def test_years_dates_and_counters_are_allowed_as_headers(header):
     assert find_table(f"{header}\nNord;10;20\nSüd;30;40").column(1) == [10, 30]
+
+
+@pytest.mark.parametrize("header", ["Alter;18;30;50", "Dosis;0;10;20"])
+def test_rising_numbers_are_a_header_and_mentioned(header, tmp_path):
+    text = f"{header}\nNord;10;20;5\nSüd;30;40;6"
+    path = tmp_path / "a.csv"
+    path.write_text(text, encoding="utf-8")
+    for table in (find_table(text), read_table_file(path)):
+        assert table.columns == header.split(";")
+        assert any("als Überschrift" in note for note in table.notes)
 
 
 @pytest.mark.parametrize("cell", ["12 34", "1 2 3", "2024 2025", "1'2", "1.234 567"])
@@ -233,3 +269,20 @@ def test_three_decimals_in_a_formula_are_mentioned(tmp_path):
 def test_values_beyond_drawing_are_refused(tmp_path):
     with pytest.raises(ChartError, match="zu groß"):
         create_chart(ChartSpec(kind="function", expression="x*1e300"), tmp_path, "d")
+
+
+@pytest.mark.parametrize("text", ["y = 1.000,5*x", "f(x) = x + 1.000", "1.000.000*x"])
+def test_an_ambiguous_formula_is_not_passed_on(text):
+    with pytest.raises(ChartError, match="mehrdeutig"):
+        looks_like_function(text)
+
+
+@pytest.mark.parametrize("text", ["Umsatz 1.000,5 im Mai", "Ort;Wert\nA;1.000,5"])
+def test_numbers_in_other_text_are_no_formula_problem(text):
+    assert not looks_like_function(text)
+
+
+def test_an_incomplete_first_column_stays_the_label(tmp_path):
+    table = find_table("Jahr;Umsatz;Kommentar\n2020;10;gut\nPrognose;14;offen")
+    result = create_chart(ChartSpec(), tmp_path, "d", table)
+    assert "nach Jahr" in result.description

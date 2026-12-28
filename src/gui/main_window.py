@@ -1595,32 +1595,9 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
         Raises:
             RuntimeError: mit verständlicher Fehlermeldung, wenn der Export scheitert
         """
-        import subprocess
-        import tempfile
+        from ..reports.exporter import ReportExporter
 
-        with tempfile.NamedTemporaryFile(mode='w', suffix='.md', delete=False, encoding='utf-8') as f:
-            f.write(content)
-            md_path = f.name
-
-        command = ['pandoc', md_path, '-o', str(filepath)]
-        if self._report_asset_dir:
-            command.append(f'--resource-path={self._report_asset_dir}')
-        try:
-            result = subprocess.run(
-                command,
-                capture_output=True,
-                timeout=120,
-            )
-        except FileNotFoundError:
-            raise RuntimeError("pandoc nicht gefunden – bitte pandoc installieren") from None
-        except subprocess.TimeoutExpired:
-            raise RuntimeError("pandoc hat das Zeitlimit (120 s) überschritten") from None
-        finally:
-            Path(md_path).unlink(missing_ok=True)
-
-        if result.returncode != 0:
-            stderr = (result.stderr or b"").decode("utf-8", errors="replace").strip()
-            raise RuntimeError(f"pandoc-Fehler: {stderr[:500] or f'Exit-Code {result.returncode}'}")
+        ReportExporter.write_pandoc_pdf(content, filepath, self._report_asset_dir)
 
     def _export_docx(self, content: str, filepath: Path) -> bool:
         """Export to DOCX."""

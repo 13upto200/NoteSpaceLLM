@@ -275,7 +275,7 @@ class WorkflowRunner:
             {"name": d.name, "content_hash": d.content_hash, "text_length": len(d.text)}
             for d in documents
         ]
-        record.details = details.strip()
+        self._details = details.strip()
         self._directory = self.store.run_directory(record.id)
         self._documents = list(documents)
         self._documents_read = False
@@ -393,7 +393,9 @@ class WorkflowRunner:
         for key, title in titles.items():
             if key not in used and sections[key]:
                 prompt += f"\n\n{title}:\n{sections[key]}"
-        if step.step_type == "analyze" and record.details:
+        # Jeder Analyseschritt bekommt sie, sonst der erste Textschritt
+        if self._details and (step.step_type == "analyze" or not record.details):
+            record.details = self._details
             details = self._shorten(record.details, MAX_PREVIOUS_CHARS, "Die Detailanalysen", entry)
             prompt += f"\n\nDETAILANALYSEN:\n{details}"
         entry.prompt = instruction
@@ -517,6 +519,8 @@ class WorkflowRunner:
 
     def _plan_table_chart(self, spec, request: str, table: Table, entry: StepRecord) -> None:
         """Das LLM wählt Art, Spalten und Titel. Die Zahlen bleiben die der Tabelle."""
+        from ..reports.charts import NOT_DRAWN
+
         columns = "\n".join(f"- {name} ({table.kind(i)})" for i, name in enumerate(table.columns))
         prompt = (
             "Wähle ein Diagramm zu diesem Wunsch. Antworte nur mit einem JSON-Objekt mit den "
@@ -543,6 +547,9 @@ class WorkflowRunner:
             return
         if not spec.x and not spec.y:
             spec.x, spec.y = x, list(dict.fromkeys(names))
+            left_out = [name for name in table.partly_numeric() if name != x]
+            if left_out:
+                entry.notes.append(NOT_DRAWN + ", ".join(left_out))
         if spec.kind == "auto" and plan.get("kind") in ("bar", "line", "scatter"):
             if plan["kind"] != "scatter" or x in numeric:
                 spec.kind = plan["kind"]

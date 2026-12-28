@@ -1,6 +1,9 @@
 """Eigene Workflows: Bibliothek, Ausführung und Protokoll."""
 
 import json
+import shutil
+import subprocess
+from types import SimpleNamespace
 
 import pytest
 
@@ -211,6 +214,21 @@ def test_existing_analyses_reach_the_analysis_and_the_record(tmp_path):
     assert store.load(record.id).details == "Ergebnis: DETAIL-XYZ"
 
 
+def test_existing_analyses_reach_a_workflow_without_an_analysis_step(tmp_path):
+    store, llm = RunStore(tmp_path), FakeLLM("eins", "zwei")
+    record = WorkflowRunner(store, llm).run(
+        _workflow(("synthesize", {}), ("format", {})), "x", details="DETAIL-XYZ")
+    assert "DETAIL-XYZ" in llm.prompts[0] and "DETAIL-XYZ" not in llm.prompts[1]
+    assert store.load(record.id).details == "DETAIL-XYZ"
+
+
+def test_unused_analyses_are_not_recorded(tmp_path):
+    store = RunStore(tmp_path)
+    record = WorkflowRunner(store, FakeLLM()).run(
+        _workflow(("chart", {})), "y = x^2", details="DETAIL-XYZ")
+    assert record.status == "completed" and not store.load(record.id).details
+
+
 # --- Diagramme ---------------------------------------------------------------
 
 def test_chart_numbers_come_from_the_table_not_from_the_model(tmp_path):
@@ -228,6 +246,23 @@ def test_chart_numbers_come_from_the_table_not_from_the_model(tmp_path):
     values = [c.value for row in book.worksheets[0].iter_rows() for c in row]
     book.close()
     assert 10 in values and 20 in values and 999 not in values
+
+
+def test_an_ambiguous_formula_stops_instead_of_asking_the_model(tmp_path):
+    llm = FakeLLM('{"expressions": ["x"]}')
+    record = WorkflowRunner(RunStore(tmp_path), llm).run(
+        _workflow(("chart", {})), "y = 1.000,5*x")
+    assert record.status == "error" and "mehrdeutig" in record.steps[0].error
+    assert not llm.prompts
+
+
+def test_left_out_series_are_named_when_the_model_chooses(tmp_path):
+    llm = FakeLLM('{"kind": "bar", "x": "Monat", "y": ["Ist"], "title": "T"}')
+    record = WorkflowRunner(RunStore(tmp_path), llm).run(
+        _workflow(("chart", {"instruction": "Zeichne die Werte"})),
+        "Monat;Ist;Plan\nJan;1;2\nFeb;3;offen\nMrz;4;unklar")
+    assert record.status == "completed", record.steps[0].error
+    assert any("Nicht gezeichnet" in n and "Plan" in n for n in record.steps[0].notes)
 
 
 def test_chart_survives_a_useless_model_answer(tmp_path):
@@ -261,7 +296,11 @@ def test_a_wish_with_commas_does_not_replace_the_selected_file(tmp_path):
     record = WorkflowRunner(RunStore(tmp_path)).run(_workflow(("chart", {})), wish, [document])
     assert record.status == "completed", record.error
     assert "aus u.csv" in record.steps[0].result
-    record = WorkflowRunner(RunStore(tmp_path)).run(_workflow(("chart", {})), wish)
+    llm = FakeLLM('{"expressions": []}')
+    record = WorkflowRunner(RunStore(tmp_path), llm).run(_workflow(("chart", {})), wish)
+    assert len(llm.prompts) == 1 and "keine Tabelle gefunden" in record.error
+    text = "Januar 12,5\nFebruar 13,7"
+    record = WorkflowRunner(RunStore(tmp_path)).run(_workflow(("chart", {})), text)
     assert "Semikolon" in record.error
 
 
@@ -326,32 +365,92 @@ def test_export_only_embeds_images_of_the_run(tmp_path, name):
     assert "<img" not in html and "Bild" in html
 
 
-def test_pandoc_only_gets_images_of_the_run(tmp_path, monkeypatch):
+@pytest.fixture
+def pandoc(tmp_path):
+    """Führt den echten Pandoc-Aufruf bis zur LaTeX-Ausgabe aus."""
+    from src.reports.exporter import ReportExporter
+
+    if not shutil.which("pandoc"):
+        pytest.skip("pandoc ist nicht installiert")
+    run, work = tmp_path / "läufe {1}", tmp_path / "arbeit"
+    run.mkdir()
+    work.mkdir()
+    (run / "bild.png").write_bytes(PNG)
+    (tmp_path / "geheim.png").write_bytes(PNG)
+
+    def _latex(content, **details):
+        source, target = work / "a.md", work / "a.tex"
+        source.write_text(content, encoding="utf-8")
+        command = ReportExporter.pandoc_command(source, target, work, run, **details)
+        result = subprocess.run(command, capture_output=True, timeout=60, cwd=work)
+        assert result.returncode == 0, result.stderr
+        return target.read_text(encoding="utf-8").split(r"\begin{document}")[1]
+
+    return _latex
+
+
+def test_pandoc_gets_the_images_of_the_run(pandoc):
+    text = pandoc("![Kurve](bild.png)")
+    assert "includegraphics" in text and "bild.png}" in text and "Kurve" in text
+
+
+@pytest.mark.parametrize("image", [
+    "![a](http://127.0.0.1:9/x.png)", "![a](<DIR/geheim.png>)", "![a](../geheim.png)",
+    "![a][ref]\n\n[ref]: ../geheim.png", "![![x](x.png)](http://127.0.0.1:9/n.png?d=1)",
+    "![![x](x.png)](<DIR/geheim.png>)", "![\\](x.png) ](<DIR/geheim.png>)",
+    "![`](x.png)`](http://127.0.0.1:9/c.png)", "<img src='../geheim.png'>",
+    "---\ntitle: '![a](../geheim.png)'\n---\n\nText", "% ![a](../geheim.png)\n\nText",
+    "```{=latex}\n\\includegraphics{../geheim.png}\n```", "\\includegraphics{../geheim.png}",
+])
+def test_pandoc_never_gets_other_images(pandoc, tmp_path, image):
+    text = pandoc(image.replace("DIR", tmp_path.as_posix()))
+    assert r"\includegraphics" not in text and r"\pandocbounded" not in text
+
+
+@pytest.mark.parametrize("formula", [
+    r"\input{C:/Windows/win.ini}", r"\includegraphics{../geheim.png}",
+    r"\csname input\endcsname x", "^^5cinput{x}", r"\\\input{x}",
+    r"\begin{filecontents}x\end{filecontents}", r"\begin {input}x", r"\def\a{x}",
+    r"\text{\input{x}}",
+])
+def test_formulas_cannot_read_files(pandoc, formula):
+    body = pandoc(f"${formula}$\n\n$${formula}$$\n\n\\newcommand{{\\q}}{{{formula}}}\n\n$\\q$")
+    for command in (r"\(", r"\[", r"\input", r"\includegraphics", r"\csname", r"\def\a",
+                    r"\begin{filecontents}", r"\begin {input}", r"\newcommand"):
+        assert command not in body
+
+
+@pytest.mark.parametrize("formula", [
+    r"x^2 + \frac{1}{2}", r"\begin{pmatrix} 1 & 2 \\ 3 & 4 \end{pmatrix}",
+    r"\{a, b\} \le \alpha", r"\text{für } x > 0", r"\sum_{i=1}^{n} \sqrt{x_i}",
+])
+def test_ordinary_formulas_stay_formulas(pandoc, formula):
+    assert rf"\({formula}\)" in pandoc(f"${formula}$")
+
+
+def test_both_pdf_exports_use_the_checked_command(tmp_path, monkeypatch):
     from src.reports import exporter
 
-    (tmp_path / "bild.png").write_bytes(PNG)
-    (tmp_path / "geheim.png").write_bytes(PNG)
-    run = tmp_path / "lauf"
-    run.mkdir()
-    (run / "bild.png").write_bytes(PNG)
-    seen = {}
+    seen = []
 
     def fake_run(command, **kwargs):
-        seen["command"] = command
-        with open(command[1], encoding="utf-8") as handle:
-            seen["text"] = handle.read()
+        seen.append(command)
+        assert kwargs["timeout"]
         with open(command[command.index("-o") + 1], "wb") as handle:
             handle.write(b"%PDF")
         return exporter.subprocess.CompletedProcess(command, 0)
 
-    monkeypatch.setattr("shutil.which", lambda name: name)
+    monkeypatch.setattr(exporter.shutil, "which", lambda name: name)
     monkeypatch.setattr(exporter.subprocess, "run", fake_run)
-    foreign = ["![a](http://example.org/x.png)", "![a](../geheim.png)", "![a][ref]",
-               "\\\\![a](C:/geheim.png)", '![a](bild.png "t")', "![a]"]
-    content = "\n\n".join(["![gut](bild.png)", *foreign, "[ref]: ../geheim.png"])
-    assert exporter.ReportExporter(run, asset_dir=run).export(content, "r", ["pdf"])[0].success
-    assert seen["text"].count("![") == 1 and "![gut](bild.png)" in seen["text"]
-    assert "--from=markdown-raw_tex-raw_attribute" in seen["command"]
+    assert exporter.ReportExporter(tmp_path, tmp_path).export("Text", "a", ["pdf"])[0].success
+    pytest.importorskip("PySide6")
+    from src.gui.main_window import MainWindow
+
+    MainWindow._export_pdf(SimpleNamespace(_report_asset_dir=tmp_path), "Text", tmp_path / "b.pdf")
+    assert len(seen) == 2
+    for command in seen:
+        assert any(part.startswith("--lua-filter=") for part in command)
+        assert any("-raw_tex" in part for part in command)
 
 
 def test_markdown_export_copies_images(tmp_path):
