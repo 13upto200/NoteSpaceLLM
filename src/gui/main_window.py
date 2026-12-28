@@ -1911,15 +1911,21 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
         settings = project.settings
         worker = WorkflowRunWorker(
             store, workflow, input_text, documents, self._llm_client, image_engine_from_config(),
-            {"provider": settings.llm_provider, "model": settings.llm_model})
+            {"provider": settings.llm_provider, "model": settings.llm_model},
+            self._subquery_text())
         worker.step_changed.connect(self._on_workflow_step)
-        worker.text_chunk.connect(self.output_panel.append_content)
+        worker.text_chunk.connect(lambda chunk: self._on_workflow_text(project, chunk))
         worker.run_finished.connect(
             lambda record: self._on_workflow_finished(store, project, record))
         worker.run_failed.connect(self._on_report_error)
         self._workflow_run_names = {s.id: s.name for s in workflow.steps}
         self._workflow_run_id = workflow.id
         self._start_tracked_worker("_report_worker", worker)
+
+    def _on_workflow_text(self, project, chunk: str):
+        """Zeigt entstehenden Text nur in dem Projekt, zu dem der Lauf gehört."""
+        if self._current_project is project:
+            self.output_panel.append_content(chunk)
 
     def _on_workflow_step(self, step_id: str, status: str):
         """Zeigt den Fortschritt eines Laufs."""
@@ -1966,16 +1972,30 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
         """Lädt Workflow und Eingabe eines früheren Laufs zum Ändern und Starten."""
         from ..core.workflow import Workflow
 
-        self.workflow_panel.set_main_question(record.input)
-        if self.workflow_panel.select_workflow(str(record.workflow.get("id", ""))):
-            self.statusbar.showMessage(
-                "Workflow und Eingabe geladen. Eingabe ändern und Workflow starten.")
-            return
-        # Gelöschter Workflow oder Einzelgrafik: die protokollierte Fassung nehmen
-        self.workflow_panel.add_workflow(Workflow.from_dict(record.workflow))
-        self.workflow_panel.select_workflow(record.workflow["id"])
+        recorded = Workflow.from_dict(record.workflow)
+        self.workflow_panel.load_question(record.input)
+        if self.workflow_panel.select_workflow(recorded.id):
+            current = self.workflow_panel.get_current_workflow()
+            if current.definition() == recorded.definition() or self._keep_current_version():
+                self.statusbar.showMessage(
+                    "Workflow und Eingabe geladen. Eingabe ändern und Workflow starten.")
+                return
+            recorded = recorded.copy_as_custom(f"{recorded.name} (Fassung aus dem Lauf)")
+        # Gelöschter oder geänderter Workflow, Einzelgrafik: die protokollierte Fassung nehmen
+        self.workflow_panel.add_workflow(recorded)
+        self.workflow_panel.select_workflow(recorded.id)
         self.statusbar.showMessage(
             "Fassung aus dem Lauf geladen. Dauerhaft behalten: Workflow bearbeiten → Speichern.")
+
+    def _keep_current_version(self) -> bool:
+        """Fragt, welche Fassung eines inzwischen geänderten Workflows gelten soll."""
+        box = QMessageBox(self)
+        box.setWindowTitle("Workflow wiederholen")
+        box.setText("Der Workflow wurde seit diesem Lauf geändert. Welche Fassung soll gelten?")
+        current = box.addButton("Aktuelle Fassung", QMessageBox.ButtonRole.AcceptRole)
+        box.addButton("Fassung aus dem Lauf", QMessageBox.ButtonRole.ActionRole)
+        box.exec()
+        return box.clickedButton() is current
 
     def _request_graphic(self, kind: str):
         """Erzeugt ein einzelnes Bild oder Diagramm direkt aus dem Notebook."""
@@ -2043,6 +2063,18 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
         # Step 1: Extract text (async) -> Step 2: Build & send prompt
         self._extract_all_text(on_complete=self._generate_report_step2)
 
+    def _subquery_text(self) -> str:
+        """Fertige Detailanalysen des Projekts als Text für das Sprachmodell."""
+        text = ""
+        for doc_id, results in self._current_project.subqueries.get_results_for_report().items():
+            doc = self._current_project.documents.get_document(doc_id)
+            doc_name = doc.name if doc else doc_id
+            for r in results:
+                text += f"\n--- Detailanalyse: {doc_name} ({r['type']}) ---\n"
+                text += f"Frage: {r['query']}\n"
+                text += f"Ergebnis: {r['result']}\n"
+        return text
+
     def _generate_report_step2(self):
         """Build prompt and start LLM generation (called after extraction)."""
         if self._close_pending or not self._current_project:
@@ -2064,16 +2096,7 @@ class MainWindow(QMainWindow if PYSIDE_AVAILABLE else object):
             QMessageBox.warning(self, "Bericht", "Keine extrahierten Texte vorhanden.")
             return
 
-        # Collect sub-query results
-        subquery_results = self._current_project.subqueries.get_results_for_report()
-        subquery_content = ""
-        for doc_id, results in subquery_results.items():
-            doc = self._current_project.documents.get_document(doc_id)
-            doc_name = doc.name if doc else doc_id
-            for r in results:
-                subquery_content += f"\n--- Detailanalyse: {doc_name} ({r['type']}) ---\n"
-                subquery_content += f"Frage: {r['query']}\n"
-                subquery_content += f"Ergebnis: {r['result']}\n"
+        subquery_content = self._subquery_text()
 
         # Build final prompt
         prompt = f"""Du bist ein erfahrener Analyst und erstellst professionelle Berichte.

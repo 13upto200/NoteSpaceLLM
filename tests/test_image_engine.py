@@ -73,6 +73,19 @@ def test_failures_name_the_reason(answer, message):
         _engine(answer).generate("house")
 
 
+def test_reasons_do_not_name_the_text_model():
+    for answer in (urllib.error.URLError(ConnectionRefusedError()),
+                   urllib.error.HTTPError(SUGGESTED_URL, 401, "x", {}, None)):
+        with pytest.raises(ImageEngineError) as error:
+            _engine(answer).check()
+        assert "Ollama" not in str(error.value) and "API-Key" not in str(error.value)
+
+
+@pytest.mark.parametrize("answer", [b'{"data": 5}', b"[1]", b'{"data": [5]}'])
+def test_check_survives_an_unusual_model_list(answer):
+    assert "ist erreichbar" in _engine(answer).check()
+
+
 def test_missing_and_invalid_addresses():
     with pytest.raises(ImageEngineError, match="keine Bild-Engine eingerichtet"):
         ImageEngine("").check()

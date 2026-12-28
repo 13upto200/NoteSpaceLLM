@@ -24,6 +24,7 @@ try:
         QDialog, QFormLayout, QMessageBox
     )
     from PySide6.QtCore import Qt, Signal
+    from PySide6.QtGui import QTextCursor
     PYSIDE_AVAILABLE = True
 except ImportError:
     PYSIDE_AVAILABLE = False
@@ -441,6 +442,12 @@ class WorkflowPanel(QWidget if PYSIDE_AVAILABLE else object):
     def set_main_question(self, question: str):
         """Set the main question text."""
         self.question_edit.setPlainText(question)
+
+    def load_question(self, question: str):
+        """Ersetzt die Fragestellung so, dass Strg+Z die bisherige zurückholt."""
+        cursor = self.question_edit.textCursor()
+        cursor.select(QTextCursor.SelectionType.Document)
+        cursor.insertText(question)
 
     def get_current_workflow(self) -> Optional[Workflow]:
         """Get the currently selected workflow."""

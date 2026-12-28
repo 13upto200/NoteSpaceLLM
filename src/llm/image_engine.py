@@ -124,14 +124,20 @@ class ImageEngine:
         except Exception as exc:  # noqa: BLE001 - nur ein bereinigter Grund wird gezeigt
             raise self._unreachable(exc) from None
         entries = data.get("data") if isinstance(data, dict) else None
-        models = [str(m.get("id")) for m in entries or [] if isinstance(m, dict) and m.get("id")]
+        entries = entries if isinstance(entries, list) else []
+        models = [str(m.get("id")) for m in entries if isinstance(m, dict) and m.get("id")]
         listed = f" Modelle: {', '.join(models[:5])}." if models else ""
         return f"{self.name} ist erreichbar ({place}).{listed}"
 
     def _unreachable(self, exc: Exception) -> ImageEngineError:
-        return ImageEngineError(
-            f"Die Bild-Engine {self.name} ist nicht nutzbar: {describe_connection_error(exc)}."
-        )
+        if isinstance(exc, urllib.error.HTTPError):
+            reason = f"der Server antwortet mit HTTP {exc.code}"
+        elif isinstance(getattr(exc, "reason", exc), ConnectionRefusedError):
+            reason = ("Verbindung abgelehnt; das Programm läuft dort nicht oder nimmt nur "
+                      "lokale Verbindungen an")
+        else:
+            reason = describe_connection_error(exc)
+        return ImageEngineError(f"Die Bild-Engine {self.name} ist nicht nutzbar: {reason}.")
 
     def generate(self, prompt: str, size: str = "") -> GeneratedImage:
         """Erzeugt ein Bild."""

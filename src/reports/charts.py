@@ -114,6 +114,11 @@ _FUNCTION_PREFIX = re.compile(r"^\s*(?:y|[a-zA-Z]\w{0,9}\s*\(\s*x\s*\))\s*=\s*")
 def _tokens(expression: str) -> List[Tuple[str, str]]:
     text = expression.replace("−", "-").replace("·", "*").replace("×", "*").replace("÷", "/")
     text = text.replace("²", "^2").replace("³", "^3").replace("π", " pi ").replace("^", "**")
+    for number in re.findall(r"\d[\d.,]*", text):
+        marks = re.findall(r"[.,]", number)
+        if len(marks) > 1 or re.fullmatch(r"[1-9]\d{0,2}[.,]000", number):
+            raise ChartError(f"Die Zahl „{number}“ ist mehrdeutig. "
+                             "Bitte ohne Tausendertrennung schreiben, zum Beispiel 1000,5.")
     text = re.sub(r"(?<=\d),(?=\d)", ".", text)
     tokens: List[Tuple[str, str]] = []
     pos = 0
@@ -245,13 +250,22 @@ def _function_plot(spec: ChartSpec, notes: List[str]) -> _Plot:
         if gaps:
             notes.append(
                 f"„{expression}“ ist nicht im ganzen Bereich definiert; dort ist eine Lücke.")
+        unclear = re.search(r"(?<![\d.,])[1-9]\d{0,2}[.,]\d{3}(?![\d.,])", expression)
+        if unclear:
+            notes.append(f"„{unclear[0]}“ in der Formel ist als Dezimalzahl gelesen.")
         if re.search(r"\blog\s*\(", expression):
             notes.append("log ist der Zehnerlogarithmus; der natürliche heißt ln.")
         series.append([None if math.isnan(v) else v for v in values])
+    _check_magnitude(series)
     limits, drawn = _clip_poles(series, notes)
     names = [e if "=" in e else f"y = {e}" for e in expressions]
     return _Plot("function", spec.title or "; ".join(names), "x", "number", xs, names,
                  [""] * len(names), series, "Formel", limits, drawn)
+
+
+def _check_magnitude(series: List[list]) -> None:
+    if any(v is not None and abs(v) > 1e100 for s in series for v in s):
+        raise ChartError("Die Werte sind zu groß zum Zeichnen. Bitte den Bereich verkleinern.")
 
 
 def _clip_poles(series: List[list], notes: List[str]):
@@ -292,6 +306,7 @@ def _table_plot(table: Table, spec: ChartSpec, notes: List[str]) -> _Plot:
         x_col = table.find(spec.x)
     else:
         free = [i for i, k in enumerate(kinds) if k in ("text", "date") and i not in wanted]
+        free.sort(key=table.is_partly_numeric)  # Beschriftungen vor unvollständigen Zahlenspalten
         left = [i for i in numeric if i not in wanted]
         if free:
             x_col = free[0]
@@ -307,6 +322,13 @@ def _table_plot(table: Table, spec: ChartSpec, notes: List[str]) -> _Plot:
     for i in y_cols:
         if kinds[i] != "number":
             raise ChartError(f"Die Spalte „{table.columns[i]}“ enthält nicht nur Zahlen.")
+
+    if not wanted:
+        partly = [table.columns[i] for i in range(len(kinds))
+                  if i != x_col and table.is_partly_numeric(i)]
+        if partly:
+            notes.append("Nicht gezeichnet, weil dort auch Text statt Zahlen steht: "
+                         + ", ".join(partly))
 
     x_kind = kinds[x_col]
     kind = spec.kind if spec.kind in ("bar", "line", "scatter") else ""
@@ -346,6 +368,7 @@ def _table_plot(table: Table, spec: ChartSpec, notes: List[str]) -> _Plot:
     missing = sum(r[i] is None for r in rows for i in y_cols)
     if missing:
         notes.append(f"{missing} fehlende Werte bleiben als Lücke sichtbar.")
+    _check_magnitude([[r[i] for r in rows] for i in y_cols])
     names = [table.columns[i] for i in y_cols]
     x_label = table.columns[x_col]
     units = table.units or [""] * len(table.columns)

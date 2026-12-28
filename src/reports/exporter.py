@@ -150,6 +150,19 @@ class ReportExporter:
         return path if path.suffix.lower() in cls.IMAGE_TYPES and path.is_file() else None
 
     @classmethod
+    def _only_run_images(cls, content: str, asset_dir: Optional[Path]) -> str:
+        """Entwertet Bildverweise, die nicht auf Bilder in ``asset_dir`` zeigen.
+
+        Pandoc lädt sonst auch Webadressen und beliebige Dateien dieses Rechners.
+        """
+        def _check(match):
+            target = re.match(r'\[[^\]\n]*\]\(([^)\n]+)\)', content[match.end():])
+            allowed = target and cls.asset_path(asset_dir, target.group(1))
+            return "!" if allowed else "&#33;"
+
+        return re.sub(r'!(?=\[)', _check, content)
+
+    @classmethod
     def write_markdown_with_assets(cls, content: str, filepath: Path,
                                    asset_dir: Optional[Path]) -> None:
         """Write Markdown and copy the images it shows into a folder next to it."""
@@ -434,11 +447,13 @@ class ReportExporter:
                 header += f"date: '{datetime.now().strftime('%d.%m.%Y')}'\n"
                 header += "---\n\n"
 
-                f.write(header + content)
+                f.write(header + self._only_run_images(content, self.asset_dir))
                 md_path = f.name
 
             try:
-                command = ['pandoc', md_path, '-o', str(filepath), '--pdf-engine=xelatex']
+                # Ohne rohes LaTeX, das beliebige Dateien einlesen könnte
+                command = ['pandoc', md_path, '--from=markdown-raw_tex-raw_attribute',
+                           '-o', str(filepath), '--pdf-engine=xelatex']
                 if self.asset_dir:
                     command.append(f'--resource-path={self.asset_dir}')
                 result = subprocess.run(command, capture_output=True, timeout=60)

@@ -22,7 +22,13 @@ from pathlib import Path
 from typing import Callable, Dict, List, Optional, Sequence
 
 from ._io import atomic_write_text
-from .tables import TABLE_FILE_SUFFIXES, Table, find_table, read_table_file
+from .tables import (
+    TABLE_FILE_SUFFIXES,
+    AmbiguousTextError,
+    Table,
+    find_table,
+    read_table_file,
+)
 from .workflow import LLM_STEP_TYPES, Workflow, WorkflowStep
 
 logger = logging.getLogger(__name__)
@@ -65,6 +71,10 @@ class StepError(RuntimeError):
 
 class RunCancelled(Exception):
     """Der Lauf wurde angehalten."""
+
+
+class RunDeleted(Exception):
+    """Der Ordner des Laufs wurde gelöscht, während er noch lief."""
 
 
 @dataclass
@@ -112,6 +122,7 @@ class RunRecord:
     finished_at: str = ""
     llm: Dict[str, str] = field(default_factory=dict)
     documents: List[dict] = field(default_factory=list)
+    details: str = ""  # vorhandene Detailanalysen des Projekts
     steps: List[StepRecord] = field(default_factory=list)
 
     @property
@@ -180,6 +191,8 @@ class RunStore:
         return record
 
     def save(self, record: RunRecord) -> None:
+        if not self.run_directory(record.id).is_dir():
+            raise RunDeleted  # im laufenden Lauf gelöscht; nicht wieder anlegen
         atomic_write_text(self.run_directory(record.id) / RUN_FILE,
                           json.dumps(asdict(record), indent=2, ensure_ascii=False))
 
@@ -197,7 +210,7 @@ class RunStore:
                 continue
             try:
                 record = self.load(path.name)
-            except (OSError, ValueError, TypeError, KeyError) as exc:
+            except (OSError, ValueError, TypeError, KeyError, AttributeError) as exc:
                 logger.warning("Workflow run skipped (%s).", type(exc).__name__)
                 continue
             if record.id == path.name:
@@ -248,8 +261,12 @@ class WorkflowRunner:
         self.on_text = on_text
 
     def run(self, workflow: Workflow, input_text: str,
-            documents: Sequence[DocumentInput] = ()) -> RunRecord:
-        """Führt alle Schritte aus. Fehler stehen im Protokoll, nicht in einer Ausnahme."""
+            documents: Sequence[DocumentInput] = (), details: str = "") -> RunRecord:
+        """Führt alle Schritte aus. Fehler stehen im Protokoll, nicht in einer Ausnahme.
+
+        ``details`` sind vorhandene Detailanalysen; Analyseschritte beziehen sie ein.
+        Wird der Lauf währenddessen gelöscht, endet er mit RunDeleted.
+        """
         workflow = Workflow.from_dict(workflow.definition())
         workflow.validate()
         record = self.store.create(workflow, input_text)
@@ -258,6 +275,8 @@ class WorkflowRunner:
             {"name": d.name, "content_hash": d.content_hash, "text_length": len(d.text)}
             for d in documents
         ]
+        record.details = details.strip()
+        self._directory = self.store.run_directory(record.id)
         self._documents = list(documents)
         self._documents_read = False
         for step, entry in zip(workflow.ordered_steps, record.steps):
@@ -268,6 +287,8 @@ class WorkflowRunner:
                 self._check_cancelled()
                 self._run_step(workflow, step, entry, record)
                 entry.status = "completed"
+            except RunDeleted:
+                raise
             except RunCancelled:
                 entry.status = record.status = "cancelled"
             except Exception as exc:  # noqa: BLE001 - jeder Fehler gehört ins Protokoll
@@ -296,6 +317,8 @@ class WorkflowRunner:
         return f"Der Schritt ist fehlgeschlagen ({type(exc).__name__})."
 
     def _check_cancelled(self) -> None:
+        if not self._directory.is_dir():
+            raise RunDeleted
         if self.is_cancelled():
             raise RunCancelled
 
@@ -370,6 +393,9 @@ class WorkflowRunner:
         for key, title in titles.items():
             if key not in used and sections[key]:
                 prompt += f"\n\n{title}:\n{sections[key]}"
+        if step.step_type == "analyze" and record.details:
+            details = self._shorten(record.details, MAX_PREVIOUS_CHARS, "Die Detailanalysen", entry)
+            prompt += f"\n\nDETAILANALYSEN:\n{details}"
         entry.prompt = instruction
         result = self._ask(prompt, stream=True)
         if not result.strip():
@@ -386,7 +412,7 @@ class WorkflowRunner:
                 parts.append(chunk)
                 if stream:
                     self.on_text(chunk)
-        except RunCancelled:
+        except (RunCancelled, RunDeleted):
             raise
         except ConnectionError:
             raise StepError("Das Sprachmodell ist nicht erreichbar.") from None
@@ -416,8 +442,17 @@ class WorkflowRunner:
             if match is None:
                 raise StepError(f"Das Dokument „{source}“ ist nicht ausgewählt.")
             return self._read_file(match.path, sheet, decimal, entry)
-        table = find_table(record.input, "Eingabe", decimal)
+        try:
+            table = find_table(record.input, "Eingabe", decimal)
+        except AmbiguousTextError:
+            if not files:
+                raise
+            table = None  # ein Wunsch wie „für 2020, 2021“, gemeint ist die gewählte Datei
         if table is not None:
+            if files:
+                raise StepError(
+                    "Sowohl die Eingabe als auch die ausgewählten Dokumente enthalten eine "
+                    "Tabelle. Bitte im Schritt das Dokument festlegen oder das Dokument abwählen.")
             return table
         if len(files) > 1:
             raise StepError("Mehrere Tabellen sind ausgewählt: "

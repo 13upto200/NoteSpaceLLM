@@ -23,7 +23,14 @@ from PySide6.QtWidgets import (
 )
 
 from ..core.workflow import STEP_TYPES, Workflow
-from ..core.workflow_runner import STATUS_LABELS, DocumentInput, RunRecord, RunStore, WorkflowRunner
+from ..core.workflow_runner import (
+    STATUS_LABELS,
+    DocumentInput,
+    RunDeleted,
+    RunRecord,
+    RunStore,
+    WorkflowRunner,
+)
 
 
 class WorkflowRunWorker(QThread):
@@ -34,11 +41,13 @@ class WorkflowRunWorker(QThread):
     run_failed = Signal(str)
 
     def __init__(self, store: RunStore, workflow: Workflow, input_text: str,
-                 documents: List[DocumentInput], llm_client, image_engine, llm_info: dict):
+                 documents: List[DocumentInput], llm_client, image_engine, llm_info: dict,
+                 details: str = ""):
         super().__init__()
         self._workflow = workflow
         self._input = input_text
         self._documents = documents
+        self._details = details
         self._stop_requested = False
         self._runner = WorkflowRunner(
             store, llm_client, image_engine, llm_info,
@@ -48,7 +57,11 @@ class WorkflowRunWorker(QThread):
 
     def run(self):
         try:
-            record = self._runner.run(self._workflow, self._input, self._documents)
+            record = self._runner.run(
+                self._workflow, self._input, self._documents, self._details)
+        except RunDeleted:
+            self.run_failed.emit("Der laufende Lauf wurde gelöscht und deshalb beendet.")
+            return
         except Exception as exc:  # noqa: BLE001 - z. B. Projektordner nicht beschreibbar
             self.run_failed.emit(
                 f"Der Lauf konnte nicht gespeichert werden ({type(exc).__name__})."
@@ -80,6 +93,8 @@ def describe_run(record: RunRecord) -> str:
     lines += ["", "Eingabe:", record.input or "(keine)"]
     if record.documents:
         lines += ["", "Dokumente:"] + [f"- {d.get('name', '')}" for d in record.documents]
+    if record.details:
+        lines += ["", "Einbezogene Detailanalysen:", record.details]
     for number, step in enumerate(record.steps, start=1):
         kind = STEP_TYPES.get(step.step_type, step.step_type)
         lines += ["", f"{number}. {step.name} [{kind}]: "

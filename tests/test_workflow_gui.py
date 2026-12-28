@@ -155,4 +155,27 @@ def test_main_window_runs_saves_and_repeats_a_custom_workflow(app, tmp_path):
     assert window.workflow_panel.get_main_question() == "Erste Frage"
     run("Zweite Frage")
     assert {r.input for r in window._run_store().list()} == {"Erste Frage", "Zweite Frage"}
+
+    # Eine getippte Eingabe lässt sich nach dem Laden zurückholen
+    window.workflow_panel.set_main_question("Getippt")
+    window._load_run_for_repeat(first)
+    window.workflow_panel.question_edit.undo()
+    assert window.workflow_panel.get_main_question() == "Getippt"
+
+    # Nach einer Änderung steht die Fassung des Laufs weiter zur Wahl
+    changed = Workflow.from_dict(workflow.definition())
+    changed.steps[0].name = "Geändert"
+    window.workflow_panel.save_workflow(changed)
+    with patch.object(MainWindow, "_keep_current_version", return_value=False):
+        window._load_run_for_repeat(first)
+    loaded = window.workflow_panel.get_current_workflow()
+    assert loaded.id != workflow.id and loaded.steps[0].name == "Schritt"
+    with patch.object(MainWindow, "_keep_current_version", return_value=True):
+        window._load_run_for_repeat(first)
+    assert window.workflow_panel.get_current_workflow().steps[0].name == "Geändert"
+
+    # Text eines Laufs erscheint nicht in einem anderen Projekt
+    window.output_panel.clear_content()
+    window._on_workflow_text(object(), "fremd")
+    assert "fremd" not in window.output_panel.get_content()
     window.close()

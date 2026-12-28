@@ -26,11 +26,17 @@ _MISSING = frozenset({"", "-", "–", "—", "n/a", "na", "k. a.", "k.a.", "null
 _NUMBER = re.compile(
     r"(?P<sign>[+\-−]?)(?P<digits>\d(?:[\d.,'’\u00a0\u202f ]*\d)?)\s*(?P<unit>%|€|\$|£|EUR|USD)?"
 )
+# Leerzeichen und Apostroph gelten nur als Tausendertrennung: 12 345,6 ja, 12 34 nein
+_SPACED = re.compile(r"\d{1,3}(?P<mark>[ '’\u00a0\u202f])\d{3}(?:(?P=mark)\d{3})*(?:[.,]\d+)?")
 _DATE_FORMATS = ("%Y-%m-%d", "%d.%m.%Y", "%d.%m.%y", "%Y-%m")
 
 
 class TableError(ValueError):
     """Eine Tabelle fehlt oder ist nicht eindeutig lesbar."""
+
+
+class AmbiguousTextError(TableError):
+    """Freier Text, dessen Kommas Trennzeichen oder Dezimalzeichen sein können."""
 
 
 @dataclass
@@ -57,6 +63,13 @@ class Table:
             return "date"
         return "text"
 
+    def is_partly_numeric(self, index: int) -> bool:
+        """True für eine Textspalte, in der auch Zahlen stehen (z. B. als Text gespeichert)."""
+        return self.kind(index) == "text" and any(
+            _match_number(v) if isinstance(v, str) else isinstance(v, (int, float))
+            for v in self.column(index)
+        )
+
     def find(self, name: str) -> int:
         """Spaltennummer zu einem Namen (ohne Groß-/Kleinschreibung)."""
         wanted = name.strip().casefold()
@@ -78,6 +91,15 @@ class Table:
 
 
 # --- Zahlen -----------------------------------------------------------------
+
+def _match_number(text: str) -> Optional[re.Match]:
+    match = _NUMBER.fullmatch(text.strip())
+    if match and re.search(r"[ '’\u00a0\u202f]", match["digits"]) and not (
+        _SPACED.fullmatch(match["digits"])
+    ):
+        return None
+    return match
+
 
 def _decimal_hint(digits: str) -> Optional[str]:
     """'.' oder ',', wenn die Schreibweise eindeutig ist; '?' bei Mehrdeutigkeit."""
@@ -122,6 +144,7 @@ def _build(columns: Sequence[str], raw: List[List[str]], source: str, delimiter:
     """Macht aus Textzellen eine typisierte Tabelle."""
     notes: List[str] = []
     names = _unique_names(columns)
+    _check_header(names, raw)
     if decimal not in (".", ","):
         decimal = _detect_decimal(raw, delimiter, notes)
     typed: List[List[Cell]] = [[None] * len(names) for _ in raw]
@@ -136,7 +159,7 @@ def _build(columns: Sequence[str], raw: List[List[str]], source: str, delimiter:
             for (i, _), value in zip(present, dates):
                 typed[i][col] = value
             continue
-        matches = [_NUMBER.fullmatch(c) for _, c in present]
+        matches = [_match_number(c) for _, c in present]
         numbers = [m and _parse_number(m, decimal) for m in matches]
         good = sum(n is not None for n in numbers)
         if good == len(present):
@@ -147,6 +170,9 @@ def _build(columns: Sequence[str], raw: List[List[str]], source: str, delimiter:
                     f"{', '.join(sorted(u or 'ohne Einheit' for u in found))}"
                 )
             units[col] = found.pop()
+            spaced = next((m["digits"] for m in matches if " " in m["digits"]), "")
+            if spaced:
+                notes.append(f"Leerzeichen in „{spaced}“ ist als Tausendertrennung gelesen.")
             for (i, _), value in zip(present, numbers):
                 typed[i][col] = value
             continue
@@ -162,6 +188,25 @@ def _build(columns: Sequence[str], raw: List[List[str]], source: str, delimiter:
     return Table(names, typed, source, notes, units)
 
 
+def _check_header(header: Sequence[str], raw: Sequence[Sequence]) -> None:
+    """Ohne Kopfzeile ginge die erste Datenzeile als Überschrift verloren."""
+    numbers = [(i, m["digits"]) for i, m in enumerate(map(_match_number, header)) if m]
+    if not numbers or not any(
+        isinstance(row[i], (int, float)) or (isinstance(row[i], str) and _match_number(row[i]))
+        for row in raw for i, _ in numbers
+    ):
+        return
+    whole = [int(d) if d.isdigit() else None for _, d in numbers]
+    years = all(n is not None and 1900 <= n <= 2100 for n in whole)
+    counted = len(whole) > 1 and None not in whole and all(
+        b - a == 1 for a, b in zip(whole, whole[1:]))
+    if len(numbers) == len(header) or not (years or counted):
+        raise TableError(
+            f"Die erste Zeile ({' | '.join(header)[:60]}) enthält Zahlen statt Überschriften. "
+            "Bitte eine Kopfzeile mit Spaltennamen ergänzen."
+        )
+
+
 def _detect_decimal(raw: List[List[str]], delimiter: str, notes: List[str]) -> str:
     hints = set()
     example = ""
@@ -170,7 +215,7 @@ def _detect_decimal(raw: List[List[str]], delimiter: str, notes: List[str]) -> s
             text = cell.strip()
             if _parse_date(text):
                 continue
-            match = _NUMBER.fullmatch(text)
+            match = _match_number(text)
             hint = _decimal_hint(match["digits"]) if match else None
             if hint == "?":
                 example = example or text
@@ -246,8 +291,26 @@ def _longest_block(lines: List[str], delimiter: str) -> List[List[str]]:
 
 def _looks_like_data(block: List[List[str]]) -> bool:
     return len(block) >= 2 and all(
-        any(_NUMBER.fullmatch(c.strip()) for c in row) for row in block[1:]
+        any(_match_number(c) for c in row) for row in block[1:]
     )
+
+
+def _check_commas(block: List[List[str]], notes: List[str]) -> None:
+    """„Januar 12,5“ kann zwei Spalten oder eine Dezimalzahl sein; dann wird nicht geraten."""
+    split = ""
+    for row in block:
+        for left, right in zip(row, row[1:]):
+            if not (re.search(r"\d\s*$", left) and re.match(r"\s*\d", right)):
+                continue
+            if not (_match_number(left) or _parse_date(left.strip())):
+                raise AmbiguousTextError(
+                    f"In „{','.join(row)[:60]}“ kann das Komma zwei Spalten trennen oder zu einer "
+                    "Zahl gehören. Bitte die Spalten mit Semikolon oder Tabulator trennen und "
+                    "eine Kopfzeile angeben, zum Beispiel „Monat;Umsatz“."
+                )
+            split = split or " | ".join(c.strip() for c in row)
+    if split:
+        notes.append(f"Das Komma ist als Spaltentrenner gelesen: {split[:80]}")
 
 
 def find_table(text: str, source: str = "Eingabe", decimal: str = "auto") -> Optional[Table]:
@@ -271,7 +334,11 @@ def find_table(text: str, source: str = "Eingabe", decimal: str = "auto") -> Opt
         return None
     if len(block) - 1 > MAX_ROWS:
         raise TableError(f"Die Tabelle hat mehr als {MAX_ROWS} Zeilen.")
+    notes: List[str] = []
+    if delimiter == ",":
+        _check_commas(block, notes)
     table = _build(block[0], block[1:], source, delimiter, decimal)
+    table.notes = notes + table.notes
     table.text_lines = [line for line in lines if delimiter in line]
     return table
 
@@ -378,6 +445,7 @@ def _sheet_table(ws, ws_formulas, filename: str) -> Optional[Table]:
     if not rows:
         return None
     header = ["" if v is None else str(v) for v in grid[start][left:right + 1]]
+    _check_header(header, rows)
     table = Table(_unique_names(header), rows, f"{filename} ({ws.title})",
                   units=[""] * (right - left + 1))
     if any(filled(row) for row in grid[end:]):

@@ -5,7 +5,7 @@ from datetime import date, datetime
 
 import pytest
 
-from src.core.tables import TableError, find_table, read_table_file
+from src.core.tables import AmbiguousTextError, TableError, find_table, read_table_file
 from src.reports.charts import (
     ChartError,
     ChartSpec,
@@ -33,6 +33,47 @@ def test_decimal_sign_can_be_forced():
     text = "Ort;Wert\nA;1.234\nB;2.345"
     assert find_table(text, decimal=",").column(1) == [1234, 2345]
     assert find_table(text, decimal=".").column(1) == [1.234, 2.345]
+
+
+@pytest.mark.parametrize("text", [
+    "Umsatz je Monat:\nJanuar 12,5\nFebruar 13,7\nMärz 14,1",
+    "Monat, Umsatz\nJanuar 12,5\nFebruar 13,7",
+    "Nord: 1.234,50\nSüd: 2.000,00\nWest: 3.100,00",
+    "Nord 12,5 %\nSüd 13,7 %\nWest 14,1 %",
+    "Zeige den Umsatz für 2020, 2021\nund markiere die Jahre 2021, 2022",
+])
+def test_decimal_commas_in_free_text_are_not_split(text):
+    with pytest.raises(AmbiguousTextError, match="Semikolon"):
+        find_table(text)
+
+
+def test_comma_separated_numbers_are_read_and_mentioned():
+    table = find_table("Jahr,Umsatz\n2020,10\n2021,20")
+    assert table.column(0) == [2020, 2021] and table.column(1) == [10, 20]
+    assert any("2020 | 10" in note for note in table.notes)
+
+
+@pytest.mark.parametrize("text", ["Nord;12\nSüd;13\nWest;14", "12,5\n13,7\n14,1", "1;2\n3;4"])
+def test_a_missing_header_does_not_swallow_the_first_row(text):
+    with pytest.raises(TableError, match="Kopfzeile"):
+        find_table(text)
+
+
+@pytest.mark.parametrize("header", ["Region;2020;2021", "Messung;1;2", "Region;Q1 2020;Q2 2020"])
+def test_years_and_counters_are_allowed_as_headers(header):
+    assert find_table(f"{header}\nNord;10;20\nSüd;30;40").column(1) == [10, 30]
+
+
+@pytest.mark.parametrize("cell", ["12 34", "1 2 3", "2024 2025", "1'2", "1.234 567"])
+def test_spaces_only_group_thousands(cell):
+    assert find_table(f"Ort;Wert;Zahl\nA;{cell};1\nB;{cell};2").column(1) == [cell, cell]
+
+
+def test_grouped_thousands_are_read():
+    table = find_table("Ort;Wert\nA;12 345,5\nB;1 234 567,0")
+    assert table.column(1) == [12345.5, 1234567]
+    assert any("12 345,5" in note for note in table.notes)
+    assert find_table("Ort;Wert\nA;12'345\nB;1'000").column(1) == [12345, 1000]
 
 
 def test_plain_text_is_not_a_table():
@@ -159,3 +200,36 @@ def test_poles_separate_the_curve_and_keep_every_value(tmp_path):
     assert rows[gap - 1][1] < 0 < rows[gap + 1][1]
     limits = next(note for note in result.notes if "y-Achse" in note)
     assert "Wertedatei enthält alle Werte" in limits
+
+
+def test_columns_that_cannot_be_drawn_are_named(tmp_path):
+    openpyxl = pytest.importorskip("openpyxl")
+    book = openpyxl.Workbook()
+    for row in (["Soll", "Ist", "Plan", "Bemerkung"], ["12,5", 10, 1, "gut"],
+                ["13,5", 11, "#DIV/0!", "mittel"], ["14,5", 12, 3, "gut"]):
+        book.active.append(row)
+    path = tmp_path / "werte.xlsx"
+    book.save(path)
+    result = create_chart(ChartSpec(), tmp_path / "aus", "d", read_table_file(path))
+    note = next(n for n in result.notes if n.startswith("Nicht gezeichnet"))
+    assert note.endswith(": Soll, Plan")
+    assert "Ist nach Bemerkung" in result.description
+
+
+@pytest.mark.parametrize("expression", ["1.000,5*x", "1.000*x", "1,000*x", "1.000.000*x"])
+def test_grouped_thousands_in_formulas_are_refused(expression):
+    with pytest.raises(ChartError, match="Tausendertrennung"):
+        compile_function(expression)
+
+
+def test_three_decimals_in_a_formula_are_mentioned(tmp_path):
+    assert compile_function("1,125*x")(2) == 2.25
+    result = create_chart(ChartSpec(kind="function", expression="1,125*x"), tmp_path, "d")
+    assert any("1,125" in note for note in result.notes)
+    result = create_chart(ChartSpec(kind="function", expression="0,125*x"), tmp_path, "d")
+    assert not result.notes
+
+
+def test_values_beyond_drawing_are_refused(tmp_path):
+    with pytest.raises(ChartError, match="zu groß"):
+        create_chart(ChartSpec(kind="function", expression="x*1e300"), tmp_path, "d")

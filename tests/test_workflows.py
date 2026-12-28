@@ -13,6 +13,7 @@ from src.core.workflow import (
 )
 from src.core.workflow_runner import (
     DocumentInput,
+    RunDeleted,
     RunStore,
     WorkflowRunner,
     parse_json_object,
@@ -181,9 +182,33 @@ def test_broken_run_does_not_hide_the_others(tmp_path):
     broken = store.directory / "20260101_000000_00000000"
     broken.mkdir()
     (broken / "run.json").write_text('{"id": 1}', encoding="utf-8")
+    listed = store.directory / "20260101_000000_00000001"
+    listed.mkdir()
+    (listed / "run.json").write_text("[1]", encoding="utf-8")
     assert [r.id for r in store.list()] == [good.id]
     with pytest.raises(ValueError):
         store.delete("../..")
+
+
+def test_a_run_deleted_while_it_works_does_not_come_back(tmp_path):
+    store = RunStore(tmp_path)
+
+    class DeletingLLM:
+        def stream_chat(self, prompt, context=""):
+            store.delete(next(store.directory.iterdir()).name)
+            yield "Antwort"
+
+    with pytest.raises(RunDeleted):
+        WorkflowRunner(store, DeletingLLM()).run(_workflow(("analyze", {})), "x")
+    assert list(store.directory.iterdir()) == []
+
+
+def test_existing_analyses_reach_the_analysis_and_the_record(tmp_path):
+    store, llm = RunStore(tmp_path), FakeLLM("eins", "zwei")
+    record = WorkflowRunner(store, llm).run(
+        _workflow(("analyze", {}), ("format", {})), "x", details="Ergebnis: DETAIL-XYZ")
+    assert "DETAIL-XYZ" in llm.prompts[0] and "DETAIL-XYZ" not in llm.prompts[1]
+    assert store.load(record.id).details == "Ergebnis: DETAIL-XYZ"
 
 
 # --- Diagramme ---------------------------------------------------------------
@@ -228,6 +253,22 @@ def test_chart_from_a_selected_file_records_its_hash(tmp_path):
         _workflow(("chart", {"source": "zahlen.csv"})), "", [document])
     assert record.status == "completed", record.error
     assert record.steps[0].source.startswith("zahlen.csv, SHA-256 ")
+
+
+def test_a_wish_with_commas_does_not_replace_the_selected_file(tmp_path):
+    document = _doc(tmp_path, "u.csv", "Jahr;Umsatz\n2020;10\n2021;20\n2022;30\n")
+    wish = "Zeige den Umsatz für 2020, 2021\nund markiere die Jahre 2021, 2022"
+    record = WorkflowRunner(RunStore(tmp_path)).run(_workflow(("chart", {})), wish, [document])
+    assert record.status == "completed", record.error
+    assert "aus u.csv" in record.steps[0].result
+    record = WorkflowRunner(RunStore(tmp_path)).run(_workflow(("chart", {})), wish)
+    assert "Semikolon" in record.error
+
+
+def test_a_table_in_the_input_and_a_selected_file_need_a_choice(tmp_path):
+    record = WorkflowRunner(RunStore(tmp_path)).run(
+        _workflow(("chart", {})), "A;B\nx;5\ny;6", [_doc(tmp_path, "a.csv", "A;B\nx;1\n")])
+    assert "Sowohl die Eingabe" in record.error
 
 
 def test_two_tables_need_a_choice(tmp_path):
@@ -283,6 +324,34 @@ def test_export_only_embeds_images_of_the_run(tmp_path, name):
     (run / "run.json").write_text("{}", encoding="utf-8")
     html = ReportExporter.markdown_to_html(f"![Bild]({name})", run)
     assert "<img" not in html and "Bild" in html
+
+
+def test_pandoc_only_gets_images_of_the_run(tmp_path, monkeypatch):
+    from src.reports import exporter
+
+    (tmp_path / "bild.png").write_bytes(PNG)
+    (tmp_path / "geheim.png").write_bytes(PNG)
+    run = tmp_path / "lauf"
+    run.mkdir()
+    (run / "bild.png").write_bytes(PNG)
+    seen = {}
+
+    def fake_run(command, **kwargs):
+        seen["command"] = command
+        with open(command[1], encoding="utf-8") as handle:
+            seen["text"] = handle.read()
+        with open(command[command.index("-o") + 1], "wb") as handle:
+            handle.write(b"%PDF")
+        return exporter.subprocess.CompletedProcess(command, 0)
+
+    monkeypatch.setattr("shutil.which", lambda name: name)
+    monkeypatch.setattr(exporter.subprocess, "run", fake_run)
+    foreign = ["![a](http://example.org/x.png)", "![a](../geheim.png)", "![a][ref]",
+               "\\\\![a](C:/geheim.png)", '![a](bild.png "t")', "![a]"]
+    content = "\n\n".join(["![gut](bild.png)", *foreign, "[ref]: ../geheim.png"])
+    assert exporter.ReportExporter(run, asset_dir=run).export(content, "r", ["pdf"])[0].success
+    assert seen["text"].count("![") == 1 and "![gut](bild.png)" in seen["text"]
+    assert "--from=markdown-raw_tex-raw_attribute" in seen["command"]
 
 
 def test_markdown_export_copies_images(tmp_path):
