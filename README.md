@@ -101,6 +101,9 @@ graph TD
 - **Sub-queries**: Right-click a document for targeted document-specific research
 - **Deep Research**: Right-click a document and enter a topic to queue five structured sub-queries; *Run analyses* answers them with the configured LLM
 - **Workflow visualization**: Graphical overview of the report pipeline
+- **Your own workflows**: Create, edit, save and rerun workflows with text, chart, image and export steps; every run keeps its input, steps, results and files in the project
+- **Charts and function graphs**: Tables (pasted, CSV, TSV, XLSX) and formulas become a PNG plus an Excel file with the values and an editable chart; numbers never come from the language model
+- **Images**: The configured LLM writes the image prompt, an image engine you set up yourself renders it (see [Images](#images))
 - **Chat interface**: Interactive chat over loaded documents with any LLM
 - **Claude Code integration**: Structured API responses or hand-off to an interactive Claude Code session
 - **Multi-format export**: Output to MD, PDF, DOCX, HTML, TXT
@@ -284,28 +287,44 @@ NoteSpaceLLM/
 │   │   ├── document_manager.py
 │   │   ├── text_extractor.py
 │   │   ├── sub_query.py
+│   │   ├── workflow.py          # Workflow definitions and library
+│   │   ├── workflow_runner.py   # Runs and their records
+│   │   ├── tables.py            # Tables from text, CSV, TSV, XLSX
 │   │   └── project.py
 │   ├── gui/               # PySide6 UI
 │   │   ├── main_window.py
 │   │   ├── document_panel.py
 │   │   ├── workflow_panel.py
+│   │   ├── workflow_editor.py
+│   │   ├── workflow_runs.py
+│   │   ├── graphics_dialogs.py
 │   │   ├── chat_panel.py
 │   │   └── output_panel.py
 │   ├── llm/               # LLM integration (local + remote)
 │   │   ├── client.py
 │   │   ├── ollama_client.py
 │   │   ├── openai_client.py
+│   │   ├── image_engine.py
 │   │   └── anthropic_client.py
 │   └── reports/           # Report generation
 │       ├── generator.py
 │       ├── templates.py
+│       ├── charts.py
 │       └── exporter.py
 ├── web_companion/         # PWA Companion
 ├── data/                  # Project data (gitignored)
-├── workflows/             # Workflow definitions
 ├── profiles/              # Output profiles
 └── output/                # Exported reports
 ```
+
+## Images
+
+NoteSpaceLLM ships no image engine and no image model. It talks to a server with
+the `/v1/images/generations` interface, for example `sd-server` from
+[stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp) (MIT).
+Set the address under *Grafik → Bild-Engine einrichten…* and check the
+connection there. Image models have their own licenses; check them before use.
+Without an engine, image steps stop with a message that says what is missing.
 
 ## Supported File Formats
 
@@ -316,7 +335,8 @@ NoteSpaceLLM/
 | DOC    | ⚠️   | —     |
 | TXT    | ✅   | ✅    |
 | MD     | ✅   | ✅    |
-| XLSX   | ✅   | —     |
+| XLSX   | ✅   | ✅ (charts) |
+| CSV, TSV | ✅ | —     |
 | HTML   | —    | ✅    |
 | EML    | ✅   | —     |
 | MSG    | ✅   | —     |
@@ -332,7 +352,9 @@ and exports locally in `data/`, `profiles/`, `workflows/`, `output/` and
 When external LLM providers (OpenAI, Anthropic, Claude Code, remote Ollama)
 are enabled, prompts and selected document excerpts may be transmitted to those
 services. A remote Ollama endpoint also receives document text used for
-embeddings. For sensitive documents use local model and embedding endpoints
+embeddings. The image prompt is sent to the image engine you configured, which
+may run on another computer. Workflow runs, including inputs and results, are
+stored in the project folder. For sensitive documents use local model and embedding endpoints
 and review exported reports, chat history and selected excerpts before
 sharing; workspace exports are not anonymized.
 
@@ -341,7 +363,7 @@ sharing; workspace exports are not anonymized.
 1. **Large document sets**: Select only relevant documents first for faster results
 2. **Sub-queries**: Use targeted sub-queries for higher-quality analysis
 3. **Ollama**: A local Ollama endpoint supports offline processing.
-4. **Workflow ordering**: Steps can be reordered in the workflow panel
+4. **Workflow ordering**: *Workflow bearbeiten* lets you add, remove and reorder steps; built-in workflows are edited as a copy
 
 ## License
 
@@ -370,6 +392,8 @@ Eine lokale Dokumenten- und Rechercheanwendung mit konfigurierbaren lokalen oder
 - **Detailrecherchen**: Rechtsklick für dokumentspezifische Analysen (Sub-Queries)
 - **Deep Research**: Rechtsklick auf ein Dokument und Thema eingeben; fünf gegliederte Teilfragen werden vorgemerkt und mit der Analyse beantwortet
 - **Workflow-Visualisierung**: Grafische Darstellung des Berichtsprozesses
+- **Eigene Workflows**: Anlegen, bearbeiten, speichern und mit neuer Eingabe wiederholen; jeder Lauf bleibt mit Eingabe, Schritten und Ergebnissen im Projekt
+- **Diagramme und Bilder**: Tabellen und Formeln als PNG und Excel-Datei; Bilder über eine selbst eingerichtete Bild-Engine
 - **Chat-Interface**: Interaktives Chatten über die Dokumente mit LLM
 - **Claude Code Integration**: Wahlweise strukturierte API-Antworten oder Übergabe an eine interaktive Claude-Code-Session
 - **Multi-Format-Export**: Ausgabe in MD, PDF, DOCX, HTML, TXT

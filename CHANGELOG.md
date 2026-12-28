@@ -8,6 +8,10 @@ Format basiert auf [Keep a Changelog](https://keepachangelog.com/de/1.1.0/).
 Merges the desktop branch `bugsweep/2026-06-23-notespacellm-desktop` into the current code, including its Store package.
 
 ### Added
+- Your own workflows: create, edit, save, delete and rerun them. Steps read documents, query the LLM, draw charts, create images or export. Each run is stored in the project with the workflow version, input, documents, prompts, results, errors and files, and can be repeated with a new input.
+- Charts and function graphs from pasted tables, CSV, TSV and XLSX files or formulas, as PNG and as an Excel file with the values and an editable chart. The LLM may suggest columns and titles, never numbers.
+- Images: the LLM writes the prompt, a self-configured engine with `/v1/images/generations` (for example `sd-server` from stable-diffusion.cpp) renders it. A missing or unreachable engine is reported by name.
+- HTML, DOCX, PDF and Markdown export include images of the current run; images from paths outside the run or from the web are not loaded.
 - Deep Research: right-click a document, enter a topic, and five structured sub-queries are queued; "Analysieren" answers them with the configured LLM. `ResearchService` can also run plan, answers and summary in one go and reports failed steps instead of inventing findings. New report template "Deep Research Bericht".
 - Switchable PDF backend (`pdf_backend` in `config.json`: `auto`, `pymupdf`, `pypdfium2`, `pypdf`).
 - Web/PWA Companion: share review notes as a Markdown file where the browser supports it.
@@ -15,12 +19,14 @@ Merges the desktop branch `bugsweep/2026-06-23-notespacellm-desktop` into the cu
 - Store package: `AppxManifest.xml`, tiles, screenshots of the real app, listing texts and search terms in six languages, and `scripts/build_msix.py`.
 
 ### Changed
+- `matplotlib` is a new dependency.
 - **PDF dependencies**: `pypdfium2` and `pypdf` replace PyMuPDF in the default installation. PyMuPDF is optional (`requirements-optional.txt` or the `pymupdf` extra) and is preferred by `auto` when installed.
 - `build_exe.bat` builds the whole app as one EXE instead of a launcher that needed a local Python, and checks the result before it reports success.
 - `main.py --check` loads every component once, stores an entry in an in-memory ChromaDB and returns exit code 1 if something is missing.
 - The Store audit compares the manifest with `store_package.json` and checks tiles, texts and screenshots.
 
 ### Fixed
+- Editing a workflow now keeps the changes; before, the dialog discarded them. The chosen workflow is stored with the project.
 - Project, document list and sub-query files are written atomically, so a crash while saving no longer leaves an empty file.
 - Stopping a running RAG query no longer fails, and its late answer is discarded; clearing the chat during an answer no longer touches deleted widgets.
 - Ollama addresses whose login part contains an unencoded `/`, `?` or `#` are rejected before any request is sent (chat, model list and RAG); otherwise part of the login would be used as the host name.

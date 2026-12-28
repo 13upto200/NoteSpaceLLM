@@ -13,7 +13,10 @@ NoteSpaceLLM/
 │   ├── gui/                # PySide6 Benutzeroberfläche
 │   │   ├── main_window.py        # Hauptfenster
 │   │   ├── document_panel.py     # Drag&Drop, Kontextmenü
-│   │   ├── workflow_panel.py     # Workflow-Visualisierung
+│   │   ├── workflow_panel.py     # Workflow-Visualisierung und Auswahl
+│   │   ├── workflow_editor.py    # Eigene Workflows bearbeiten
+│   │   ├── workflow_runs.py      # Läufe ausführen, ansehen, wiederholen
+│   │   ├── graphics_dialogs.py   # Bild, Diagramm, Bild-Engine
 │   │   ├── chat_panel.py         # LLM-Chat über Dokumente
 │   │   └── output_panel.py       # Vorschau & Export
 │   ├── llm/                # Multi-LLM Integration

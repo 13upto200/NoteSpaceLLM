@@ -54,6 +54,9 @@ class AppConfig:
         "embedding_model": "nomic-embed-text",
         "claude_code_mode": "api",
         "pdf_backend": "auto",
+        "image_engine_url": "",
+        "image_engine_model": "",
+        "image_engine_size": "1024x1024",
         "active_profile": "",
         "profiles": {},
     }
@@ -287,6 +290,31 @@ class AppConfig:
     @pdf_backend.setter
     def pdf_backend(self, value: str) -> None:
         self._data["pdf_backend"] = value
+
+    @property
+    def image_engine_url(self) -> str:
+        """Address of the OpenAI-compatible image engine; empty means not configured."""
+        return str(self._data.get("image_engine_url", ""))
+
+    @image_engine_url.setter
+    def image_engine_url(self, value: str) -> None:
+        self._data["image_engine_url"] = value.strip().rstrip("/")
+
+    @property
+    def image_engine_model(self) -> str:
+        return str(self._data.get("image_engine_model", ""))
+
+    @image_engine_model.setter
+    def image_engine_model(self, value: str) -> None:
+        self._data["image_engine_model"] = value.strip()
+
+    @property
+    def image_engine_size(self) -> str:
+        return str(self._data.get("image_engine_size", "1024x1024"))
+
+    @image_engine_size.setter
+    def image_engine_size(self, value: str) -> None:
+        self._data["image_engine_size"] = value.strip()
 
     @property
     def profiles(self) -> Dict[str, dict]:

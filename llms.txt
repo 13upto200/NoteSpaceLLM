@@ -28,6 +28,8 @@ NoteSpaceLLM is a local-first PySide6 desktop application for document analysis.
 - Auto-indexing: new documents are processed and indexed immediately on add
 - Sub-queries: right-click a document for document-specific research
 - Workflow visualization with report builder
+- User-defined workflows (text, chart, image, export steps) with a stored record of every run
+- Charts and function graphs as PNG and XLSX; images through a user-configured engine with `/v1/images/generations`
 - Chat interface over loaded documents
 - Multi-format export: MD, PDF, DOCX, HTML, TXT
 - Prompt export for external LLM workflows (Claude Code integration)

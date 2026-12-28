@@ -7,9 +7,11 @@ Report Exporter - Export reports to various formats
 Supports: Markdown, PDF, DOCX, HTML, TXT
 """
 
+import base64
 import html as html_lib
 import json
 import re
+import shutil
 import subprocess
 import tempfile
 from datetime import datetime
@@ -39,13 +41,17 @@ class ReportExporter:
     - docx: Word (requires python-docx)
     """
 
-    def __init__(self, output_directory: Path):
+    IMAGE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp"}
+
+    def __init__(self, output_directory: Path, asset_dir: Optional[Path] = None):
         """
         Initialize the exporter.
 
         Args:
             output_directory: Base directory for exports
+            asset_dir: Folder with images that the content may show as ``![text](file.png)``
         """
+        self.asset_dir = Path(asset_dir) if asset_dir else None
         self.output_dir = Path(output_directory)
         self.output_dir.mkdir(parents=True, exist_ok=True)
 
@@ -135,6 +141,32 @@ class ReportExporter:
         except Exception as e:
             return ExportResult(False, format="txt", error=str(e))
 
+    @classmethod
+    def asset_path(cls, asset_dir: Optional[Path], name: str) -> Optional[Path]:
+        """Image inside ``asset_dir``. Paths, URLs and other file types are refused."""
+        if asset_dir is None or Path(name).name != name or re.search(r'[\\/:]', name):
+            return None
+        path = Path(asset_dir) / name
+        return path if path.suffix.lower() in cls.IMAGE_TYPES and path.is_file() else None
+
+    @classmethod
+    def write_markdown_with_assets(cls, content: str, filepath: Path,
+                                   asset_dir: Optional[Path]) -> None:
+        """Write Markdown and copy the images it shows into a folder next to it."""
+        folder = f"{filepath.stem}_dateien"
+
+        def _copy(match):
+            source = cls.asset_path(asset_dir, match.group(2))
+            if source is None:
+                return match.group(0)
+            target = filepath.parent / folder
+            target.mkdir(exist_ok=True)
+            shutil.copyfile(source, target / source.name)
+            return f"![{match.group(1)}](<{folder}/{source.name}>)"
+
+        text = re.sub(r'!\[([^\]\n]*)\]\(([^)\n]+)\)', _copy, content)
+        filepath.write_text(text, encoding="utf-8")
+
     @staticmethod
     def _yaml_quote(value: str) -> str:
         """Quote a scalar for YAML front matter (JSON strings are valid YAML)."""
@@ -154,9 +186,10 @@ class ReportExporter:
         return plain
 
     @classmethod
-    def render_html_document(cls, content: str, title: str = "") -> str:
+    def render_html_document(cls, content: str, title: str = "",
+                             asset_dir: Optional[Path] = None) -> str:
         """Render Markdown content as a complete, escaped HTML document."""
-        html_content = cls.markdown_to_html(content)
+        html_content = cls.markdown_to_html(content, asset_dir)
         safe_title = html_lib.escape(title or 'Bericht')
 
         return f"""<!DOCTYPE html>
@@ -219,7 +252,7 @@ class ReportExporter:
         """Export to HTML."""
         try:
             filepath = self.output_dir / f"{name}.html"
-            html = self.render_html_document(content, title)
+            html = self.render_html_document(content, title, self.asset_dir)
             filepath.write_text(html, encoding="utf-8")
 
             return ExportResult(True, filepath, "html")
@@ -243,11 +276,14 @@ class ReportExporter:
 
     def _markdown_to_html(self, markdown: str) -> str:
         """Convert Markdown to HTML (kompatibler Instanz-Aufruf)."""
-        return self.markdown_to_html(markdown)
+        return self.markdown_to_html(markdown, self.asset_dir)
 
     @classmethod
-    def markdown_to_html(cls, markdown: str) -> str:
-        """Convert Markdown to HTML. Der gesamte Text wird HTML-escaped."""
+    def markdown_to_html(cls, markdown: str, asset_dir: Optional[Path] = None) -> str:
+        """Convert Markdown to HTML. Der gesamte Text wird HTML-escaped.
+
+        Bilder werden nur aus ``asset_dir`` eingebettet, nie aus dem Netz geladen.
+        """
         code_blocks = []
         inline_codes = []
         # NUL dient intern als Platzhalter-Begrenzer
@@ -288,6 +324,19 @@ class ReportExporter:
         text = re.sub(r'\*\*\*(.+?)\*\*\*', r'<strong><em>\1</em></strong>', text)
         text = re.sub(r'\*\*(.+?)\*\*', r'<strong>\1</strong>', text)
         text = re.sub(r'\*(.+?)\*', r'<em>\1</em>', text)
+
+        # 5a. Bilder: eingebettet, wenn sie im erlaubten Ordner liegen, sonst nur ihr Text
+        def _render_image(match):
+            path = cls.asset_path(asset_dir, html_lib.unescape(match.group(2)))
+            if path is None:
+                return match.group(1)
+            data = base64.b64encode(path.read_bytes()).decode("ascii")
+            images.append(f'<img src="data:{cls.IMAGE_TYPES[path.suffix.lower()]};base64,{data}" '
+                          f'alt="{match.group(1)}" style="max-width:100%">')
+            return f"\x00IMAGE{len(images) - 1}\x00"
+
+        images = []
+        text = re.sub(r'!\[([^\]\n]*)\]\(([^)\n]+)\)', _render_image, text)
 
         # 5. Links (nur sichere Schemata)
         def _render_link(match):
@@ -341,6 +390,9 @@ class ReportExporter:
         for idx, ic_html in enumerate(inline_codes):
             text = text.replace(f"\x00INLINECODE{idx}\x00", ic_html)
 
+        for idx, image_html in enumerate(images):
+            text = text.replace(f"\x00IMAGE{idx}\x00", image_html)
+
         return text
 
     def _export_pdf(self, content: str, name: str, title: str, author: str) -> ExportResult:
@@ -386,11 +438,10 @@ class ReportExporter:
                 md_path = f.name
 
             try:
-                result = subprocess.run(
-                    ['pandoc', md_path, '-o', str(filepath), '--pdf-engine=xelatex'],
-                    capture_output=True,
-                    timeout=60
-                )
+                command = ['pandoc', md_path, '-o', str(filepath), '--pdf-engine=xelatex']
+                if self.asset_dir:
+                    command.append(f'--resource-path={self.asset_dir}')
+                result = subprocess.run(command, capture_output=True, timeout=60)
             finally:
                 Path(md_path).unlink(missing_ok=True)
             return result.returncode == 0 and filepath.exists()
@@ -447,6 +498,12 @@ class ReportExporter:
                 line = line.strip()
 
                 if not line:
+                    continue
+
+                image = re.fullmatch(r'!\[([^\]]*)\]\(([^)]+)\)', line)
+                image_path = self.asset_path(self.asset_dir, image.group(2)) if image else None
+                if image_path and image_path.suffix.lower() != ".webp":
+                    doc.add_picture(str(image_path), width=Inches(6))
                     continue
 
                 # Headers

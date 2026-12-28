@@ -29,7 +29,9 @@ def check_components():
 
     problems = []
     for name in ("PySide6.QtWidgets", "docx", "openpyxl", "extract_msg", "pypdfium2",
-                 "pypdf", "src.gui.main_window", "src.rag.engine"):
+                 "pypdf", "matplotlib.backends.backend_agg", "src.gui.main_window",
+                 "src.gui.workflow_editor", "src.gui.workflow_runs", "src.gui.graphics_dialogs",
+                 "src.rag.engine"):
         try:
             importlib.import_module(name)
         except Exception as exc:  # noqa: BLE001 - every reason counts as "does not work"

@@ -1,0 +1,161 @@
+"""Tabellen lesen, Diagramme und Funktionsgraphen zeichnen."""
+
+import math
+from datetime import date, datetime
+
+import pytest
+
+from src.core.tables import TableError, find_table, read_table_file
+from src.reports.charts import (
+    ChartError,
+    ChartSpec,
+    compile_function,
+    create_chart,
+    looks_like_function,
+)
+
+SALES = "Monat;Umsatz;Kosten\nJan;1.234,50;900\nFeb;2.000,00;1.100\nMär;-350,25;"
+
+
+def test_german_numbers_and_gaps_are_read():
+    table = find_table(SALES)
+    assert table.columns == ["Monat", "Umsatz", "Kosten"]
+    assert table.column(1) == [1234.5, 2000, -350.25]
+    assert table.column(2) == [900, 1100, None]
+
+
+def test_english_numbers_are_read_from_a_markdown_table():
+    table = find_table("| Item | Price |\n|---|---|\n| A | 1,234.50 |\n| B | 7.25 |")
+    assert table.column(1) == [1234.5, 7.25]
+
+
+def test_decimal_sign_can_be_forced():
+    text = "Ort;Wert\nA;1.234\nB;2.345"
+    assert find_table(text, decimal=",").column(1) == [1234, 2345]
+    assert find_table(text, decimal=".").column(1) == [1.234, 2.345]
+
+
+def test_plain_text_is_not_a_table():
+    assert find_table("Bitte ein Diagramm zeichnen.\nDanke, bis morgen.") is None
+
+
+def test_csv_with_windows_encoding(tmp_path):
+    path = tmp_path / "a.csv"
+    path.write_bytes("Größe;Zahl\nÄ;1\nB;2\n".encode("cp1252"))
+    table = read_table_file(path)
+    assert table.columns == ["Größe", "Zahl"]
+    assert table.column(1) == [1, 2]
+
+
+def test_xlsx_dates_numbers_and_missing_formula_values(tmp_path):
+    openpyxl = pytest.importorskip("openpyxl")
+    book = openpyxl.Workbook()
+    sheet = book.active
+    sheet.append(["Datum", "Wert"])
+    sheet.append([datetime(2026, 1, 1), 3])
+    sheet.append([datetime(2026, 2, 1), 4.5])
+    good = tmp_path / "gut.xlsx"
+    book.save(good)
+    table = read_table_file(good)
+    assert table.kind(0) == "date" and table.column(1) == [3, 4.5]
+    assert table.column(0)[0] in (date(2026, 1, 1), datetime(2026, 1, 1))
+
+    sheet.append([datetime(2026, 3, 1), "=B2+B3"])
+    formula = tmp_path / "formel.xlsx"
+    book.save(formula)
+    with pytest.raises(TableError):
+        read_table_file(formula)
+
+
+@pytest.mark.parametrize("expression, x, expected", [
+    ("y = x^2 - 3", 2, 1),
+    ("f(x) = 2x + 1", 3, 7),
+    ("0,5x", 4, 2),
+    ("sin(pi/2) + 3(x+1)", 1, 7),
+    ("e^x", 0, 1),
+    ("-x^2", 3, -9),
+])
+def test_formulas(expression, x, expected):
+    assert compile_function(expression)(x) == pytest.approx(expected)
+
+
+@pytest.mark.parametrize("expression", [
+    '__import__("os").system("echo")', "x.real", "lambda x: x", "(x", "open(x)", "[x]", "",
+])
+def test_formulas_are_not_python_code(expression):
+    with pytest.raises(ChartError):
+        compile_function(expression)
+
+
+def test_huge_powers_and_undefined_values_stay_gaps():
+    assert math.isnan(compile_function("9^9^9^9")(1))
+    assert math.isnan(compile_function("ln(x)")(-1))
+
+
+def test_only_formulas_look_like_functions():
+    assert looks_like_function("y = x^2")
+    assert not looks_like_function("Zeichne die Umsätze als Balken")
+
+
+def test_chart_writes_png_and_workbook_with_the_same_values(tmp_path):
+    openpyxl = pytest.importorskip("openpyxl")
+    pytest.importorskip("matplotlib.figure", exc_type=ImportError)
+    result = create_chart(ChartSpec(), tmp_path, "d", find_table(SALES))
+    files = {f.path.suffix: f for f in result.files}
+    assert files[".png"].path.read_bytes().startswith(b"\x89PNG")
+    assert "Matplotlib" in files[".png"].tool
+
+    book = openpyxl.load_workbook(files[".xlsx"].path)
+    sheet = book.worksheets[0]
+    rows = [[c.value for c in row] for row in sheet.iter_rows()]
+    start = next(i for i, row in enumerate(rows) if "Umsatz" in row)
+    column = rows[start].index("Umsatz")
+    assert [row[column] for row in rows[start + 1:start + 4]] == [1234.5, 2000, -350.25]
+    assert sheet._charts
+    book.close()
+
+
+def test_text_from_a_table_cannot_become_a_formula(tmp_path):
+    openpyxl = pytest.importorskip("openpyxl")
+    table = find_table('Name;Wert\n=HYPERLINK("http://example.org");1\nB;2')
+    result = create_chart(ChartSpec(), tmp_path, "d", table)
+    book = openpyxl.load_workbook(next(f.path for f in result.files if f.path.suffix == ".xlsx"))
+    assert all(cell.data_type != "f" for row in book.worksheets[0].iter_rows() for cell in row
+               if isinstance(cell.value, str) and "HYPERLINK" in cell.value)
+    book.close()
+
+
+def test_chart_works_without_matplotlib(tmp_path, monkeypatch):
+    pytest.importorskip("openpyxl")
+    from src.reports import charts
+
+    monkeypatch.setattr(charts, "available_tools",
+                        lambda: {charts.TOOL_PNG: False, charts.TOOL_XLSX: True})
+    result = create_chart(ChartSpec(), tmp_path, "d", find_table(SALES))
+    assert [f.path.suffix for f in result.files] == [".xlsx"]
+    assert any("Matplotlib" in note for note in result.notes)
+
+
+def test_different_units_are_reported_as_separate_panels(tmp_path):
+    table = find_table("Ort;Einwohner;Quote\nA;120000;12 %\nB;98000;9 %")
+    result = create_chart(ChartSpec(), tmp_path, "d", table)
+    assert any("getrennten Feldern" in note for note in result.notes)
+
+
+def test_table_without_numbers_is_rejected(tmp_path):
+    with pytest.raises((ChartError, TableError)):
+        create_chart(ChartSpec(), tmp_path, "d", find_table("A;B\nx;y\nz;w"))
+
+
+def test_poles_separate_the_curve_and_keep_every_value(tmp_path):
+    openpyxl = pytest.importorskip("openpyxl")
+    spec = ChartSpec(kind="function", expression="1/x; x", x_min=-1, x_max=2)
+    result = create_chart(spec, tmp_path, "d")
+    book = openpyxl.load_workbook(next(f.path for f in result.files if f.path.suffix == ".xlsx"))
+    rows = [[c.value for c in row[:3]] for row in book.worksheets[0].iter_rows(min_row=2)]
+    book.close()
+    gap = next(i for i, row in enumerate(rows) if row[1] is None)
+    assert rows[gap][2] is not None  # die zweite Kurve bleibt durchgezogen
+    assert rows[gap - 1][1] < 0 < rows[gap + 1][1]
+    limits = next(note for note in result.notes if "y-Achse" in note)
+    assert "Wertedatei enthält alle Werte" in limits
